@@ -1,0 +1,194 @@
+/* Inside the library's shadow root: resets, and the colour names the screens use, set to the original library's
+   paper-ticket palette (ink on paper; at night, the same paper tickets laid on a black table). */
+:host {
+  --t-ink: #151515;
+  --t-paper: #f4f1ea;
+  --t-paper2: #ebe7dd;
+  --t-muted: #6d685f;
+  --t-line: #15151526;
+  --t-hair: #15151514;
+  --serif: "Nanum Myeongjo", "Noto Serif KR", "AppleMyungjo", "Batang", Georgia, serif;
+  --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --body-font: var(--font-y2k, "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", system-ui, sans-serif);
+
+  --ui: 1;
+  --bw: 1.5px;
+  --pr: none;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  --paper: var(--t-paper);
+  --raised: #faf8f3;
+  --sunk: #e9e5db;
+  --field: #faf8f3;
+  --ink: var(--t-ink);
+  --ink-2: var(--t-muted);
+  --ink-3: #77726a;
+  --line: #15151544;
+  --line-soft: var(--t-line);
+  --line-input: #15151570;
+  --danger: #a8443d;
+  --warn: #e6d8bf;
+  --leaf: #cfd6d2;
+  --mark: #ece2b6;
+  --fur: #000;
+  --peach: #e6d8bf;
+  --grass: #3f7d5c;
+  --me: #3f5d4a;
+  --font-meta: var(--mono);
+  --pbc: var(--line);
+  color-scheme: light;
+}
+:host([data-theme="dark"]) {
+  --t-ink: #ece8df;
+  --t-paper: #121212;
+  --t-paper2: #0b0b0b;
+  --t-muted: #a39d92;
+  --t-line: #ece8df2b;
+  --t-hair: #ece8df14;
+  --raised: #1d1c1a;
+  --sunk: #262422;
+  --field: #1d1c1a;
+  --ink-3: #8f897e;
+  --line: #ece8df44;
+  --line-input: #ece8df70;
+  --danger: #e59487;
+  --warn: #4a3e2c;
+  --leaf: #2e3b35;
+  --mark: #4a4430;
+  --fur: #fff;
+  --peach: #4a3e2c;
+  --grass: #8fc0a2;
+  --me: #9fc2a8;
+  color-scheme: dark;
+}
+/* Paper tickets stay paper at night */
+:host([data-theme="dark"])
+  :is(.mem-panel, .mem-card, .mem-thread, .mem-stat, .mem-tile, .mem-restore, .mem-cal, .mem-chbar-row, .sheet, .mem-note, .mm-pick, .toast) {
+  --t-ink: #151515;
+  --t-paper: #ece8df;
+  --t-paper2: #e2ddd2;
+  --t-muted: #5f5a51;
+  --t-line: #15151526;
+  --paper: #ece8df;
+  --raised: #f7f4ee;
+  --sunk: #e2ddd2;
+  --field: #f7f4ee;
+  --ink: #151515;
+  --ink-2: #5f5a51;
+  --ink-3: #6d685f;
+  --line: #15151544;
+  --line-soft: #15151526;
+  --line-input: #15151570;
+  --danger: #a8443d;
+  --warn: #e6d8bf;
+  --leaf: #cfd6d2;
+  --mark: #ece2b6;
+  --fur: #000;
+  --grass: #3f7d5c;
+  --me: #3f5d4a;
+  color: #151515;
+  color-scheme: light;
+}
+
+#mm-root {
+  font-family: var(--body-font);
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+  text-align: left;
+  letter-spacing: normal;
+  font-weight: 400;
+}
+:where(#mm-root) *,
+:where(#mm-root) *::before,
+:where(#mm-root) *::after {
+  box-sizing: border-box;
+}
+:where(#mm-root) :is(button, input, textarea, select) {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+}
+:where(#mm-root) button {
+  cursor: pointer;
+}
+:where(#mm-root) button:disabled {
+  cursor: default;
+}
+:where(#mm-root) :focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+:where(#mm-root) a {
+  color: var(--ink);
+}
+:where(#mm-root) :is(h1, h2, h3, h4) {
+  font-family: var(--serif);
+  font-weight: 700;
+  margin: 0;
+}
+:where(#mm-root) :is(b, strong) {
+  font-weight: 700;
+}
+:where(#mm-root) p {
+  margin: 0;
+}
+:where(#mm-root) ul,
+:where(#mm-root) ol {
+  margin: 0;
+}
+:where(#mm-root) code {
+  font-family: var(--mono);
+  font-size: 0.92em;
+}
+:where(#mm-root) ::selection {
+  background: var(--mark);
+  color: var(--ink);
+}
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.typing {
+  display: flex;
+  gap: 4px;
+  padding: 4px 2px;
+}
+.typing span {
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-2);
+  animation: mm-typing 1.2s steps(1) infinite;
+}
+.typing span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.typing span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes mm-typing {
+  0%,
+  100% {
+    opacity: 0.3;
+  }
+  30% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :where(#mm-root) *,
+  :where(#mm-root) *::before,
+  :where(#mm-root) *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "name": "memory-library-lite-extension",
+  "private": true,
+  "description": "기억 서재 · 라이트판: the Marinara personal extension (library screen) for the memory module.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@preact/signals": "^2.11.4",
+    "esbuild": "^0.28.2",
+    "preact": "^10.29.8",
+    "typescript": "^5.9.0"
+  }
+}

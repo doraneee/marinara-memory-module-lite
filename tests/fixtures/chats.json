@@ -1,0 +1,476 @@
+{
+ "room1": {
+  "name": "부두의 밤",
+  "persona": "아델",
+  "characterIds": [
+   "k1"
+  ],
+  "messages": [
+   {
+    "id": "r1m1",
+    "role": "user",
+    "characterId": null,
+    "content": "아델은 경비대 사무실 문을 두드렸다. \"휴고 경, 계세요?\""
+   },
+   {
+    "id": "r1m2",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "휴고는 책상에서 고개를 들었다. \"들어와. 무슨 일이지?\" 그는 시가를 비벼 껐다."
+   },
+   {
+    "id": "r1m3",
+    "role": "user",
+    "characterId": null,
+    "content": "\"내일 밤 항구에서 밀수선이 들어온대요.\" 아델이 쪽지를 내밀었다."
+   },
+   {
+    "id": "r1m4",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "휴고가 쪽지를 읽었다. \"좋아. 내일 밤 자정에 부두 셋째 창고 앞에서 만나자. 늦지 마.\""
+   },
+   {
+    "id": "r1m5",
+    "role": "user",
+    "characterId": null,
+    "content": "\"약속할게요.\" 아델은 고개를 끄덕였다. \"그런데 이사벨 부인께는 말씀드렸어요?\""
+   },
+   {
+    "id": "r1m6",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "휴고는 잠시 말이 없었다. \"아직이다. 그 사람은 걱정이 많아서.\" 그는 창밖을 보았다."
+   },
+   {
+    "id": "r1m7",
+    "role": "user",
+    "characterId": null,
+    "content": "아델은 웃었다. \"그럼 제가 비밀로 할게요.\""
+   },
+   {
+    "id": "r1m8",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"고맙군.\" 휴고가 모자를 집어 들었다. \"오늘은 일찍 들어가 봐야겠어. 딸아이 생일이거든.\""
+   },
+   {
+    "id": "r1m9",
+    "role": "user",
+    "characterId": null,
+    "content": "다음 날 밤, 아델은 부두 셋째 창고 앞에 섰다. 바닷바람이 차가웠다."
+   },
+   {
+    "id": "r1m10",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "휴고가 어둠 속에서 나타났다. \"정확하군.\" 그는 낡은 랜턴을 들고 있었다. \"배는 아직이다.\""
+   },
+   {
+    "id": "r1m11",
+    "role": "user",
+    "characterId": null,
+    "content": "\"오늘은 안 올 모양이에요.\" 아델이 손을 비볐다."
+   },
+   {
+    "id": "r1m12",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"기다려 보자.\" 휴고가 담뱃갑을 만지작거렸다. \"밀수꾼들은 늘 늦게 오지.\""
+   },
+   {
+    "id": "r1m13",
+    "role": "user",
+    "characterId": null,
+    "content": "멀리서 노 젓는 소리가 들렸다. 아델이 숨을 죽였다."
+   },
+   {
+    "id": "r1m14",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "작은 배 한 척이 부두에 닿았다. 휴고가 낮게 말했다. \"내가 먼저 간다. 신호하면 따라와.\""
+   },
+   {
+    "id": "r1m15",
+    "role": "user",
+    "characterId": null,
+    "content": "\"조심하세요.\" 아델이 속삭였다."
+   },
+   {
+    "id": "r1m16",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "휴고는 배에서 내린 남자의 어깨를 붙잡았다. \"경비대다. 짐을 내려놔.\" 남자가 칼을 꺼냈다."
+   },
+   {
+    "id": "r1m17",
+    "role": "user",
+    "characterId": null,
+    "content": "아델이 호루라기를 불었다. 창고 뒤에서 경비대원들이 달려 나왔다."
+   },
+   {
+    "id": "r1m18",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "싸움은 짧았다. 휴고는 팔에 얕은 상처를 입었지만 웃었다. \"잘했어, 아델.\""
+   },
+   {
+    "id": "r1m19",
+    "role": "user",
+    "characterId": null,
+    "content": "\"팔에서 피가 나요!\" 아델이 손수건을 꺼냈다."
+   },
+   {
+    "id": "r1m20",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"괜찮다. 이사벨한테는 넘어졌다고 할 거야.\" 휴고가 손수건을 받아 팔에 감았다. \"이건 빨아서 돌려주지.\""
+   },
+   {
+    "id": "r1m21",
+    "role": "user",
+    "characterId": null,
+    "content": "다음 날 아침, 아델은 이사벨 부인의 집 앞을 지나갔다."
+   },
+   {
+    "id": "r1m22",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "이사벨이 정원에서 용들에게 먹이를 주고 있었다. \"어머, 아델! 휴고가 어젯밤 넘어졌다던데 정말이에요?\""
+   },
+   {
+    "id": "r1m23",
+    "role": "user",
+    "characterId": null,
+    "content": "아델은 잠시 망설였다. \"네… 부두에서 미끄러지셨대요.\""
+   },
+   {
+    "id": "r1m24",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "이사벨은 눈을 가늘게 떴다. \"그 사람 거짓말은 늘 서툴러요.\" 그녀가 한숨을 쉬었다. \"다음엔 나한테 먼저 말해 줘요. 약속해요.\""
+   },
+   {
+    "id": "r1m25",
+    "role": "user",
+    "characterId": null,
+    "content": "\"약속할게요.\" 아델이 고개를 숙였다."
+   },
+   {
+    "id": "r1m26",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "그날 오후 휴고가 경비대 사무실로 손수건을 돌려주러 왔다. \"깨끗하게 빨았다.\" 그는 어색하게 웃었다."
+   },
+   {
+    "id": "r1m27",
+    "role": "user",
+    "characterId": null,
+    "content": "\"이사벨 부인이 다 아세요.\" 아델이 말했다."
+   },
+   {
+    "id": "r1m28",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "휴고가 머리를 긁적였다. \"역시 그렇군. 오늘 저녁엔 꽃이라도 사 가야겠어.\""
+   },
+   {
+    "id": "r1m29",
+    "role": "user",
+    "characterId": null,
+    "content": "아델은 웃음을 참았다. \"장미가 좋겠어요.\""
+   },
+   {
+    "id": "r1m30",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"장미라.\" 휴고가 수첩에 적었다. \"그리고 아델, 다음 주 월요일부터 야간 순찰조를 맡아 줘.\""
+   }
+  ]
+ },
+ "room2": {
+  "name": "Night at the docks (English)",
+  "persona": "Adele",
+  "characterIds": [
+   "k1"
+  ],
+  "messages": [
+   {
+    "id": "r2m1",
+    "role": "user",
+    "characterId": null,
+    "content": "Adele pushed the door open. \"Are you there, Sir?\""
+   },
+   {
+    "id": "r2m2",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Hugo looked up from the desk. \"Come in,\" he said. \"What is it this time?\""
+   },
+   {
+    "id": "r2m3",
+    "role": "user",
+    "characterId": null,
+    "content": "\"A smuggler's boat comes in tomorrow night,\" I said, and handed him the note."
+   },
+   {
+    "id": "r2m4",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"Then we meet at the third warehouse at midnight,\" Hugo said. \"Don't be late.\"\n\n\"I won't,\" she said."
+   },
+   {
+    "id": "r2m5",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Does Lady Isabel know?\" I asked."
+   },
+   {
+    "id": "r2m6",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "He was quiet for a moment. \"Not yet,\" Hugo muttered. \"She worries.\""
+   },
+   {
+    "id": "r2m7",
+    "role": "user",
+    "characterId": null,
+    "content": "The night was cold. I waited by the third warehouse."
+   },
+   {
+    "id": "r2m8",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Hugo appeared out of the dark with an old lantern. \"Right on time,\" he said."
+   },
+   {
+    "id": "r2m9",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Is the boat late?\" I asked."
+   },
+   {
+    "id": "r2m10",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"They always are,\" Hugo said. He tapped his cigar case. \"Patience.\""
+   },
+   {
+    "id": "r2m11",
+    "role": "user",
+    "characterId": null,
+    "content": "A small boat touched the pier. \"There,\" I whispered."
+   },
+   {
+    "id": "r2m12",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Hugo grabbed the smuggler's shoulder. \"City Guard. Put it down.\" The man drew a knife."
+   },
+   {
+    "id": "r2m13",
+    "role": "user",
+    "characterId": null,
+    "content": "I blew my whistle. Watchmen poured out from behind the warehouse."
+   },
+   {
+    "id": "r2m14",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "It was over quickly. Hugo had a shallow cut on his arm, but he grinned. \"Good work, Adele.\""
+   },
+   {
+    "id": "r2m15",
+    "role": "user",
+    "characterId": null,
+    "content": "\"You're bleeding!\" I said, and took out my handkerchief."
+   },
+   {
+    "id": "r2m16",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"It's nothing,\" he said. \"I'll tell Isabel I tripped.\" He wrapped the handkerchief around his arm. \"I'll wash this and give it back.\""
+   },
+   {
+    "id": "r2m17",
+    "role": "user",
+    "characterId": null,
+    "content": "The next morning I passed Lady Isabel's house."
+   },
+   {
+    "id": "r2m18",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Isabel was feeding her dragons in the garden. \"Adele! Hugo says he fell last night. Is that true?\""
+   },
+   {
+    "id": "r2m19",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Yes... he slipped on the pier,\" I said."
+   },
+   {
+    "id": "r2m20",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Isabel narrowed her eyes. \"He was never good at lying,\" she said. \"Next time, tell me first. Promise me.\""
+   },
+   {
+    "id": "r2m21",
+    "role": "user",
+    "characterId": null,
+    "content": "\"I promise,\" I said."
+   },
+   {
+    "id": "r2m22",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "That afternoon Hugo brought the handkerchief back. \"Washed it,\" he said, with an awkward smile."
+   },
+   {
+    "id": "r2m23",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Lady Isabel knows everything,\" I said."
+   },
+   {
+    "id": "r2m24",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Hugo scratched his head. \"Of course she does,\" he said. \"I'd better buy flowers tonight.\""
+   },
+   {
+    "id": "r2m25",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Roses would be nice,\" I said, trying not to laugh."
+   },
+   {
+    "id": "r2m26",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"Roses,\" Hugo said, and wrote it in his notebook. \"And Adele, take the night patrol from Monday.\""
+   },
+   {
+    "id": "r2m27",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Yes, Sir,\" I said."
+   },
+   {
+    "id": "r2m28",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Isabel came in with a basket. \"Hugo, you forgot your lunch,\" she said."
+   },
+   {
+    "id": "r2m29",
+    "role": "user",
+    "characterId": null,
+    "content": "I bowed to her. \"Good afternoon, my lady.\""
+   },
+   {
+    "id": "r2m30",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"Adele, dear,\" Isabel said, \"come for tea on Sunday. I insist.\""
+   },
+   {
+    "id": "r2m31",
+    "role": "user",
+    "characterId": null,
+    "content": "\"I'd love to,\" I said."
+   },
+   {
+    "id": "r2m32",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Hugo sighed. \"Then I'm coming too,\" he muttered. \"Someone has to guard the biscuits.\""
+   },
+   {
+    "id": "r2m33",
+    "role": "user",
+    "characterId": null,
+    "content": "On Sunday I knocked on the door of the Hale house."
+   },
+   {
+    "id": "r2m34",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Isabel opened it herself. \"Come in, come in!\" she said. A small dragon sneezed behind her."
+   },
+   {
+    "id": "r2m35",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Is that Pip?\" I asked."
+   },
+   {
+    "id": "r2m36",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"His grandson,\" Isabel said proudly. \"He has a weak chest, poor thing.\""
+   },
+   {
+    "id": "r2m37",
+    "role": "user",
+    "characterId": null,
+    "content": "\"He's lovely,\" I said."
+   },
+   {
+    "id": "r2m38",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Hugo was reading the paper in the parlour. \"Don't feed him the biscuits,\" he said without looking up."
+   },
+   {
+    "id": "r2m39",
+    "role": "user",
+    "characterId": null,
+    "content": "\"I won't,\" I said, and hid the biscuit behind my back."
+   },
+   {
+    "id": "r2m40",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "Isabel laughed. \"You two are hopeless,\" she said."
+   },
+   {
+    "id": "r2m41",
+    "role": "user",
+    "characterId": null,
+    "content": "Later, Hugo walked me to the gate. \"Monday, then,\" he said."
+   },
+   {
+    "id": "r2m42",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"Monday,\" I said. The streetlamps came on one by one."
+   },
+   {
+    "id": "r2m43",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Sir, may I ask something?\" I said."
+   },
+   {
+    "id": "r2m44",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "\"Ask,\" Hugo said."
+   },
+   {
+    "id": "r2m45",
+    "role": "user",
+    "characterId": null,
+    "content": "\"Why did you become a watchman?\" I asked."
+   },
+   {
+    "id": "r2m46",
+    "role": "assistant",
+    "characterId": "k1",
+    "content": "He was quiet for a long time. \"Because someone has to,\" he said at last."
+   }
+  ]
+ }
+}
