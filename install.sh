@@ -24,6 +24,50 @@ RUNTIME_IN_DOCKER="/app/memory-module/marinara-memory-runtime.cjs"
 say() { printf '%s\n' "$*"; }
 fail() { printf '\n[설치 실패] %s\n' "$*" >&2; exit 1; }
 
+# The holding folder of a download that did not finish is taken away on any exit.
+NEW=""
+trap 'if [ -n "$NEW" ] && [ -d "$NEW" ]; then rm -rf "$NEW"; fi' EXIT
+
+# The command this run came from, for messages that ask to run it again.
+rerun_command() { # rerun_command [rollback]
+  if [ -n "$LOCAL_SRC" ]; then printf 'sh install.sh%s' "${1:+ $1}"
+  else printf 'curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | sh%s' "$REPO" "${1:+ -s -- $1}"; fi
+}
+
+# A file or folder of the memory module this account cannot change (left by an earlier install run with sudo).
+blocked_path() { # blocked_path <memory-module folder>  -> prints the first one, or nothing
+  [ "$(id -u 2>/dev/null)" = 0 ] && return 0
+  if [ ! -e "$1" ]; then
+    _up="$(dirname "$1")"
+    [ -w "$_up" ] || printf '%s\n' "$_up"
+    return 0
+  fi
+  for _p in "$1" "$1/lib" "$1/.prev" "$1/.prev/lib" "$1/.incoming" "$1/.incoming/lib"; do
+    if [ -e "$_p" ] && [ ! -w "$_p" ]; then printf '%s\n' "$_p"; return 0; fi
+  done
+  for _f in $FILES memory-module/mm; do
+    _rel="${_f#memory-module/}"
+    for _p in "$1/$_rel" "$1/.prev/$_rel"; do
+      if [ -e "$_p" ] && [ ! -w "$_p" ]; then printf '%s\n' "$_p"; return 0; fi
+    done
+  done
+  return 0
+}
+
+# Checked before anything is downloaded or moved, so the module is never left half replaced.
+stop_if_blocked() { # stop_if_blocked <memory-module folder> [rollback]
+  _bad="$(blocked_path "$1")"
+  [ -n "$_bad" ] || return 0
+  _me="$(id -un 2>/dev/null || printf '%s' "${USER:-$LOGNAME}")"
+  _dir="$1"; [ -e "$_dir" ] || _dir="$(dirname "$1")"
+  fail "이 계정($_me)으로는 고칠 수 없는 파일이 있어서 아무것도 바꾸지 않았습니다: $_bad
+  예전에 sudo로 설치하면서 생긴 파일일 거예요. 기존 기억 모듈은 그대로입니다.
+  아래 두 줄을 차례로 실행해 주세요. 첫 줄은 그 폴더의 주인을 이 계정으로 돌려 둡니다.
+
+  sudo chown -R $_me: $_dir
+  $(rerun_command "$2")"
+}
+
 fetch() { # fetch <url or local:path> <file>
   case "$1" in local:*) cp "${1#local:}" "$2"; return $? ;; esac
   if command -v curl >/dev/null 2>&1; then curl -fsSL -o "$2" "$1"
@@ -51,6 +95,7 @@ download_module() { # download_module <marinara folder>
   if [ -n "$LOCAL_SRC" ] && [ -d "$M" ] && [ "$(cd "$M" && pwd)" = "$(cd "$LOCAL_SRC/memory-module" && pwd)" ]; then
     fail "설치할 파일과 설치할 곳이 같은 폴더입니다. 이 저장소를 마리나라 폴더 밖에 풀고, 그 폴더에서 sh install.sh 를 실행해 주세요."
   fi
+  stop_if_blocked "$M"
   NEW="$M/.incoming"
   rm -rf "$NEW"
   mkdir -p "$NEW/lib"
@@ -87,6 +132,7 @@ download_module() { # download_module <marinara folder>
 restore_prev() { # restore_prev <marinara folder>
   M="$1/memory-module"
   [ -f "$M/.prev/marinara-memory-runtime.cjs" ] || fail "되돌릴 이전 버전이 없습니다 ($M/.prev)."
+  stop_if_blocked "$M" rollback
   for f in $FILES; do rel="${f#memory-module/}"; [ -f "$M/.prev/$rel" ] && cp -p "$M/.prev/$rel" "$M/$rel"; done
   VER="$(sed -n "s/^const VERSION = '\([^']*\)'.*/\1/p" "$M/marinara-memory-runtime.cjs" | head -n 1)"
   say "[1/2] 이전 버전 v${VER:-?} 으로 되돌렸습니다."
