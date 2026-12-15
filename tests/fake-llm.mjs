@@ -28,6 +28,32 @@ const FACT_TOPIC_WORDS = [
   ['life', /산다|일한다|가방|열쇠|묵고/],
 ];
 const factTopicOf = (text) => (FACT_TOPIC_WORDS.find(([, re]) => re.test(text)) || [null])[0];
+// 사실 › 인물 찾아 채우기 ("한 사람에 대해 '알게 된 사실'을 적어"): for each scene of [장면 기록], the first event line naming the person
+// (other names too) as a fact (topic by factTopicOf, that scene's id), and the first line of [이미 아는 사실] once more (to see
+// the same words dropped). POST /__fail { personFill: 'prose' } = answers in prose, { personFill: 'strange' } = an unknown
+// scene and topic, a text starting with the name, an empty text, a repeated text. calls.personFill; the last prompt is
+// GET /__systems' personFill · personFillUser.
+function personFillReply(user) {
+  if (failKinds.personFill === 'prose') return '이 사람을 정리하지 못했어요.';
+  const name = (user.match(/^\[인물\] (.*)$/m) || [])[1]?.trim() || '';
+  const also = ((user.match(/^\[다른 이름\] (.*)$/m) || [])[1] || '').split(', ').map((x) => x.trim()).filter(Boolean);
+  const forms = [name, ...also].filter(Boolean);
+  const knownBlock = user.slice(user.indexOf('[이미 아는 사실]'), user.indexOf('[다른 사람의 사실]'));
+  const firstKnown = (knownBlock.match(/^- (.+)$/m) || [])[1] || '';
+  const facts = [];
+  for (const block of user.slice(user.indexOf('[장면 기록]')).split(/\n(?=\[S\d+\] )/)) {
+    const id = (block.match(/^\[(S\d+)\] /m) || [])[1];
+    const line = id ? block.split('\n').find((l) => l.startsWith('- ') && forms.some((f) => l.includes(f))) : null;
+    if (!line) continue;
+    const text = line.slice(2).replace(/ \(까닭: .*\)$/, '').trim().slice(0, 80);
+    facts.push({ text, topic: factTopicOf(text), scene: id });
+  }
+  if (firstKnown) facts.push({ text: firstKnown, topic: 'mind', scene: facts[0]?.scene || 'S1' });
+  if (failKinds.personFill === 'strange') {
+    facts.push({ text: `${name}는 이름이 앞에 붙은 사실이다`, topic: 'weird', scene: 'S999' }, { text: '', topic: 'body', scene: 'S1' }, { text: facts[0]?.text || '같은 말', topic: 'body', scene: '12' });
+  }
+  return JSON.stringify({ facts });
+}
 const PLACE_LINE = (m) => new RegExp(`^\\[(${m}\\.\\d+)\\] 【장소】([^:：\\n]{1,40})[:：]\\s*(.+)$`, 'gm');
 function propDraftReply(user) {
   if (failKinds.propDraft === 'prose') return '소품을 정리하지 못했어요.';
@@ -505,6 +531,12 @@ http
           parts = [];
         }
         content = JSON.stringify({ title: '고른 글 정리', summary: String(parts[0]?.text || '').slice(0, 60) || '고른 글' });
+      } else if (isMemory && system.includes("한 사람에 대해 '알게 된 사실'을 적어")) {
+        calls.personFill = (calls.personFill || 0) + 1;
+        const user = messages.find((m) => m.role === 'user')?.content || '';
+        lastSystems.personFill = system;
+        lastSystems.personFillUser = user;
+        content = personFillReply(user);
       } else if (isMemory && system.includes('장소 목록을 보고 같은 곳을')) {
         calls.placeGroups = (calls.placeGroups || 0) + 1;
         const user = messages.find((m) => m.role === 'user')?.content || '';

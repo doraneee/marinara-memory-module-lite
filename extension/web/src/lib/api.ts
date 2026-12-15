@@ -12,8 +12,8 @@ const HEADERS = { "x-marinara-csrf": "1" } as const;
 
 /** Routes only this edition's server module has (the original module answers them with "not found"). */
 const LITE_ONLY = /\/lite\/|\/lite-|\/settings\/lite-/;
-/** Said when such a route is missing: the server runs another edition of the memory module. */
-export const NEEDS_LITE_SERVER = "이 기능은 서버에 라이트판 기억 모듈이 있어야 써요. 한눈에 탭의 안내대로 서버 모듈을 맞춰 주세요.";
+/** Said when such a route is missing: the server runs another edition of the memory module, or an older lite one. */
+export const NEEDS_LITE_SERVER = "이 기능은 서버에 이 화면과 같은 판의 라이트판 기억 모듈이 있어야 써요. 한눈에 탭의 안내대로 서버 모듈을 맞춰 주세요.";
 
 function explain(status: number, data: unknown, text: string, path: string): string {
   const said = (data as { error?: unknown } | null)?.error;

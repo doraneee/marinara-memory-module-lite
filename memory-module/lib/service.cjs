@@ -3174,6 +3174,115 @@ async function litePropsDraft(chatId, { messageId, name }) {
   return { ...DP.draftRead(parsed, { name: title, people, places, placeKey: litePropsPlaceKey(chatId), scene }), scene };
 }
 
+/* ---------- 사실 › 인물 찾아 채우기 (people fill, lib/person-fill.cjs; routes /lite/chats/:id/person-fill/*) ---------- */
+// Finding reads only the memory already written (scenes and facts), never the chat messages. The other names in the
+// room's name table are searched too. Facts go under the name this person's facts already use, else the table's name,
+// else the name typed. A draft is one call to the room's memory connection, in the memory's language, and saves nothing.
+// Loaded when first used: a server that got this service.cjs without the file (an install run that read an older
+// install.sh) keeps working, and only this feature says to run the install command again.
+let litePersonLoaded = null;
+function litePersonLib() {
+  if (!litePersonLoaded) {
+    try {
+      litePersonLoaded = require('./person-fill.cjs');
+    } catch (error) {
+      log(`people fill is not available (${error?.message || error})`);
+      throw Error('이 서버에는 인물 찾아 채우기 파일(lib/person-fill.cjs)이 없습니다. 서버에서 기억 모듈 설치 명령을 한 번 더 실행해 주세요.');
+    }
+  }
+  return litePersonLoaded;
+}
+const litePersonBusy = (chatId) => [jobs, sceneJobs, notebookJobs, trials].some((map) => map.get(chatId)?.state === 'running');
+const litePersonSame = () => (typeof S.sameFact === 'function' ? S.sameFact : litePersonLib().sameText);
+const litePersonTopics = () => (typeof liteTopicLib === 'function' ? liteTopicLib() : null);
+/** The person: the name facts are written under (about), the names searched (forms), other names from the name table (aliases) */
+function litePersonWho(chatId, store, name, also) {
+  const PF = litePersonLib();
+  const typed = PF.tidy(name);
+  if (!typed) throw Error('찾을 이름을 적어 주세요.');
+  if (typed.length > PF.LIMITS.NAME_MAX) throw Error(`이름은 ${PF.LIMITS.NAME_MAX}자까지 적을 수 있습니다.`);
+  let table = null;
+  try {
+    table = loadNames(chatId);
+  } catch {
+    table = null;
+  }
+  const known = table ? A.formsOf(typed, table) : [typed];
+  const forms = PF.nameForms(typed, known, also);
+  const same = PF.sameTest(forms);
+  const count = new Map();
+  for (const f of PF.liveFacts(store)) if (same(f.about)) count.set(PF.tidy(f.about), (count.get(PF.tidy(f.about)) || 0) + 1);
+  const used = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+  return { about: used || (table ? A.canonical(typed, table) : typed), forms, aliases: known.filter((f) => PF.fold(f) !== PF.fold(typed)) };
+}
+function litePersonStore(chatId) {
+  const store = loadScenes(chatId);
+  if (!store?.scenes?.length) throw Error('이 방에는 아직 정리한 기억이 없습니다.');
+  return store;
+}
+/** Finding (no model call): the scenes the person shows up in, how many facts about them, how often other people's facts name them */
+function litePersonFind(chatId, { name, also } = {}) {
+  const PF = litePersonLib();
+  const store = litePersonStore(chatId);
+  const who = litePersonWho(chatId, store, name, also);
+  const found = PF.find(store, who.forms);
+  return {
+    about: who.about,
+    forms: who.forms,
+    aliases: who.aliases,
+    scenes: found.scenes.map(({ text, ...scene }) => scene),
+    known: found.known.length,
+    others: found.others.length,
+    budget: PF.LIMITS.BUDGET,
+    calls: PF.callsFor(found.scenes, found.scenes.map((s) => s.id)),
+    busy: litePersonBusy(chatId),
+  };
+}
+/** Drafts from the picked scenes, as many as one call takes (the rest come back as left). skip = earlier drafts' texts, not written again */
+async function litePersonDraft(chatId, { name, also, sceneIds, skip } = {}) {
+  const PF = litePersonLib();
+  if (goneChats.has(chatId)) throw Error('삭제된 방입니다.');
+  const store = litePersonStore(chatId);
+  const who = litePersonWho(chatId, store, name, also);
+  const found = PF.find(store, who.forms);
+  if (!found.scenes.length) throw Error('서재에서 이 사람이 나온 장면을 찾지 못했습니다.');
+  const { send, left } = PF.plan(found.scenes, Array.isArray(sceneIds) ? sceneIds : found.scenes.map((s) => s.id));
+  if (!send.length) throw Error('AI에게 보낼 장면을 골라 주세요.');
+  const done = (Array.isArray(skip) ? skip : []).map(PF.tidy).filter(Boolean).slice(0, 200);
+  const topics = litePersonTopics();
+  const byId = new Map(found.scenes.map((s) => [s.id, s]));
+  const messages = PF.prompt({ about: who.about, forms: who.forms, known: found.known, skip: done, others: found.others, scenes: send.map((id) => byId.get(id)), topics: topics?.list || [] });
+  let lang = null;
+  try {
+    lang = await promptLanguageOf(chatId);
+  } catch {
+    lang = null;
+  }
+  const model = { ...(await memoryModel()), chatId, ...(lang ? { lang } : {}) };
+  const reply = await askModel(model, messages, { maxTokens: PF.LIMITS.MAX_TOKENS });
+  // Whether the answer was cut at the output limit is read right where it came back
+  let cut = '';
+  try {
+    cut = typeof globalThis.__liteModelCut === 'function' ? String(globalThis.__liteModelCut() || '') : '';
+  } catch {
+    cut = '';
+  }
+  const parsed = L.parseJsonObject(reply);
+  if (!parsed || !Array.isArray(parsed.facts)) throw Error(`기억 모델이 쓸 수 있는 답을 주지 않았습니다.${cut ? ` (${cut})` : ''}`);
+  const out = PF.read(parsed, {
+    forms: who.forms,
+    known: found.known.map((f) => f.text),
+    skip: done,
+    sceneIds: [...send, ...found.others.map((f) => f.sceneId).filter(Boolean)],
+    fallback: send.at(-1),
+    topicKey: typeof topics?.key === 'function' ? topics.key : null,
+    same: litePersonSame(),
+  });
+  const titles = new Map(store.scenes.map((s) => [s.id, s.title || '']));
+  log(`chat ${chatId}: person fill drafted ${out.facts.length} fact(s) from ${send.length} scene(s)`);
+  return { about: who.about, facts: out.facts.map((f) => ({ ...f, sceneTitle: titles.get(f.sceneId) || '' })), dropped: out.dropped, sent: send, left, cut: cut || null };
+}
+
 function jobStatus(chatId) {
   return jobs.get(chatId) || { state: 'idle' };
 }
@@ -7981,6 +8090,67 @@ async function routes(app) {
     return enqueue(`props:${chatId}`, async () => {
       litePropsSave(chatId, DP.removeItem(litePropsLoad(chatId), String(req.params.propId), { now: new Date().toISOString() }));
       return litePropsView(chatId);
+    });
+  }));
+  // 사실 › 인물 찾아 채우기: find { name, also? } (no model call) · draft { name, also?, sceneIds?, skip? } (one model call,
+  // nothing saved) · save { name, also?, facts: [{ text, topic?, sceneId }] }. A saved fact is like one added by hand
+  // (kept as written when the room is read again); its topic is the draft's, so sorting all topics again may move it.
+  // In a room with several characters, the characters not in its scene do not know it yet (as scene facts; not the
+  // person). Never saved while the room's memory is being written (that job's copy could write over it). Facts that say
+  // the same as one already there are not saved again (skipped).
+  const LITE_PERSON_BUSY = '지금 이 방의 기억을 정리하는 중입니다. 정리가 끝난 뒤에 다시 넣어 주세요.';
+  app.post('/lite/chats/:id/person-fill/find', guard(async (req) => litePersonFind(safeChatId(req.params.id), { name: req.body?.name, also: req.body?.also })));
+  app.post('/lite/chats/:id/person-fill/draft', guard(async (req) => litePersonDraft(safeChatId(req.params.id), { name: req.body?.name, also: req.body?.also, sceneIds: req.body?.sceneIds, skip: req.body?.skip })));
+  app.post('/lite/chats/:id/person-fill/save', guard(async (req) => {
+    const chatId = safeChatId(req.params.id);
+    const PF = litePersonLib();
+    if (litePersonBusy(chatId)) throw Error(LITE_PERSON_BUSY);
+    const who = litePersonWho(chatId, litePersonStore(chatId), req.body?.name, req.body?.also);
+    const topics = litePersonTopics();
+    const items = PF.saveItems(req.body?.facts, { topicKey: typeof topics?.key === 'function' ? topics.key : null });
+    if (!items.length) throw Error('넣을 사실을 골라 주세요.');
+    let cast = [];
+    try {
+      cast = await chatCast(chatId);
+    } catch {
+      cast = [];
+    }
+    const same = litePersonSame();
+    return editScenes(chatId, (store) => {
+      if (litePersonBusy(chatId)) throw Error(LITE_PERSON_BUSY);
+      if (!store.scenes.length) throw Error('이 방에는 아직 정리한 기억이 없습니다.');
+      const now = new Date().toISOString();
+      const added = [];
+      let skipped = 0;
+      for (const item of items) {
+        if (S.liveFacts(store).some((f) => PF.fold(f.about) === PF.fold(who.about) && same(f.text, item.text))) {
+          skipped++;
+          continue;
+        }
+        const scene = store.scenes.find((s) => s.id === item.sceneId) || store.scenes.at(-1);
+        const absent = typeof S.absentFrom === 'function' ? S.absentFrom({ ...scene, recollections: Array.isArray(scene.recollections) ? scene.recollections : [] }, cast) : [];
+        const fact = {
+          id: `F${store.nextFact++}`,
+          about: who.about,
+          text: item.text,
+          evidence: [],
+          sceneId: scene.id,
+          when: scene.time || null,
+          replaces: null,
+          unaware: absent.filter((n) => PF.fold(n) !== PF.fold(who.about)),
+          guess: [],
+          edited: true,
+          editsSplit: true,
+          manual: true,
+          liteFill: true,
+          createdAt: now,
+          ...(item.topic ? { liteTopic: item.topic } : {}),
+        };
+        store.facts.push(fact);
+        added.push(fact.id);
+      }
+      if (added.length) log(`chat ${chatId}: person fill saved ${added.length} fact(s) about ${who.about}`);
+      return { about: who.about, added, skipped };
     });
   }));
   app.post('/chats/:id/keepsakes', guard(async (req) => {

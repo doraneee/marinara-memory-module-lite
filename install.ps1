@@ -43,6 +43,7 @@ $files = @(
   'memory-module/lib/petnotes.cjs',
   'memory-module/lib/worldlink.cjs',
   'memory-module/lib/props.cjs',
+  'memory-module/lib/person-fill.cjs',
   'memory-module/lib/lite-align.cjs',
   'memory-module/lib/lite-vectors.cjs'
 )

@@ -5,7 +5,7 @@ tlsiddl님의 **[기억 서재](https://github.com/tlsiddl/marinara-memory-modul
 > **비공식입니다.** Marinara Engine · Pasta-Devs와 관련이 없고, 원작자의 판도 아닙니다. 원작 기억 서재가 무엇을 하는지는
 > [원작 README](https://github.com/tlsiddl/marinara-memory-module#readme)를 봐 주세요. 이 문서에는 **달라진 것**만 적습니다.
 
-지금 버전: **0.39.10-lite.1** (원작 0.39.10 기준) · 변경 내역은 [CHANGELOG.md](CHANGELOG.md)
+지금 버전: **0.39.10-lite.2** (원작 0.39.10 기준) · 변경 내역은 [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -26,6 +26,7 @@ tlsiddl님의 **[기억 서재](https://github.com/tlsiddl/marinara-memory-modul
 사실은 인물 · 장소 · 소품 세 칸으로만 나눴습니다. 인물과 장소는 장면을 정리할 때 저절로 생기고, 소품은 직접 넣을 때만 생겨요.
 
 - **인물**: 새 사실은 장면을 정리할 때 주제별로 저절로 나뉘어요. 설치 전에 쌓인 사실은 '주제 나누기'를 한 번 누르면 나뉩니다.
+- **인물 찾아 채우기**: 이름을 적으면 서재에 정리된 장면에서 그 사람이 나온 곳을 찾아요(무료). 고른 장면으로 AI가 그 사람의 사실을 써 오고(유료), 고른 것만 넣어요.
 - **장소**: 같은 곳을 다른 이름으로 적은 것을 규칙이나 AI로 찾아 한꺼번에 합쳐요. 설정 › 추가 기능에서 '장소 기억'을 켜야 모여요.
 - **소품**: 채팅에서 글을 드래그하고 '기억으로 정리'를 누른 뒤 '소품 정리'로 바꿔 남겨요(메시지 하나 안의 글만). 토큰을 아끼려고 한 답장에 세 개 · 600자까지만 들어가요. 많이 쓴다면 글자 수를 줄이거나, Claude나 Gemini 같은 AI에게 확장을 고쳐 달라고 하세요.
 
@@ -136,7 +137,7 @@ curl -fsSL https://raw.githubusercontent.com/doraneee/marinara-memory-module-lit
 - **Windows (베타)**: 마리나라 폴더에서 PowerShell을 열고 `irm https://raw.githubusercontent.com/doraneee/marinara-memory-module-lite/main/install.ps1 | iex` (또는 저장소를 푼 폴더에서 `powershell -ExecutionPolicy Bypass -File .\install.ps1`)
 - 서버를 켤 때 `MEMORY_MODULE_FULL=1`을 주면 '원작 기능 모두 쓰기'와 상관없이 늘 원작처럼 씁니다(그때는 화면에서 바꿀 수 없습니다).
 
-마리나라 로그에 `[memory-module] v0.39.10-lite.1 applied: …` 줄이 보이면 들어간 것입니다.
+마리나라 로그에 `[memory-module] v0.39.10-lite.2 applied: …` 줄이 보이면 들어간 것입니다.
 
 ### 2. 화면 (확장)
 
@@ -151,7 +152,7 @@ curl -fsSL https://raw.githubusercontent.com/doraneee/marinara-memory-module-lit
 
 - 데이터는 원작과 같은 `data/memory-module/`에 있습니다. 라이트판을 설치하면 원작이 만든 기억을 그대로 읽고 이어서 정리합니다. 장면 · 장부 파일의 형식과 버전 번호, 이미 읽은 메시지의 표시(지문)는 원작 그대로입니다.
 - 라이트판이 더한 것은 원작이 모르는 칸이나 따로 된 파일이라, 원작은 건너뜁니다.
-  - 소품 `chats/<방>.props.json`, 사본 `lite-snapshots/`, 대사 줄의 표시(말꼬리 · 규칙으로 채움), 설정 파일의 새 칸
+  - 소품 `chats/<방>.props.json`, 사본 `lite-snapshots/`, 대사 줄의 표시(말꼬리 · 규칙으로 채움), 인물 찾아 채우기로 넣은 사실의 표시, 설정 파일의 새 칸
 - **백업**: 라이트판에서 내려받은 백업은 원작에서도 넣을 수 있습니다(소품은 원작이 건너뛰고, 라이트판에서 다시 넣으면 돌아옵니다). 원작 백업은 라이트판에 그대로 넣을 수 있습니다.
 - **임베딩**: 라이트판이 저장한 짧은 색인을 원작도 그대로 읽습니다(원작은 두 벡터의 같은 차원까지만 견줍니다). 새로 만들지 않습니다.
 - **원작으로 돌아가기**: 원작의 설치 명령을 다시 실행하고, 원작 확장을 다시 가져옵니다. 기억은 그대로 남습니다. 라이트판에서 더한 것(소품, 말꼬리 설정, 사본)은 파일로 남아 있다가, 다시 라이트판을 설치하면 그대로 이어집니다.
@@ -165,6 +166,7 @@ curl -fsSL https://raw.githubusercontent.com/doraneee/marinara-memory-module-lit
 - `extension/` — 화면의 소스(Preact). `cd extension && npm install`을 한 번 한 뒤 `sh tools/build.sh`로 `deliverable/`을 만듭니다.
 - 시험 (Node 20+):
   - `node --test tests/smoke.cjs` — 가짜 마리나라 · 가짜 기억 모델로 정리 · 말꼬리 · 대사 검수 · 소품 백업 · 사본 · 임베딩 백업 · 메시지 지움 알아채기
+  - `node --test tests/person-fill.cjs` — 인물 찾아 채우기(찾기 · AI 초안 · 넣기)
   - `ORIGINAL_MODULE_DIR=<원작 저장소>/memory-module node --test tests/smoke.cjs tests/upgrade.cjs` — 원작과 데이터 오가기까지
 - 마리나라 없이 화면 보기: `node tests/preview-server.cjs` 후 http://localhost:8787/?room=room1 (가짜 채팅방 두 개)
 

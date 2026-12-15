@@ -5652,6 +5652,7 @@ module.exports = {
   placeText,
   MERGED_MAX,
   liveFacts,
+  sameFact,
   ...(typeof liteFixSpans === 'function' ? { liteFixSpans, liteSpan, liteSpanEnd, liteDayOf } : {}),
   liteFactTopics: typeof liteFactTopicKey === 'function' ? { list: LITE_FACT_TOPICS, key: liteFactTopicKey, prompt: liteFactTopicPrompt, of: liteFactTopicOf, inherit: liteFactTopicInherit, sortPrompt: liteFactSortPrompt, sortRead: liteFactSortRead, sortSalvage: liteFactSortSalvage, sortBatches: liteFactSortBatches } : undefined,
   castOf,

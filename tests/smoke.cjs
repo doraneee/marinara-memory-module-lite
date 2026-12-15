@@ -1,7 +1,7 @@
 'use strict';
 // Smoke test of the module as Marinara would run it (fake Marinara, fake model): building memory, the said-tag
-// rules in an English roleplay room, the review routes, keepsakes in a backup, snapshots, the meaning-search index
-// file, and noticing a deleted message.
+// rules in an English roleplay room, the review routes, people fill, keepsakes in a backup, snapshots, the
+// meaning-search index file, and noticing a deleted message. (People fill in detail: tests/person-fill.cjs.)
 //   node tests/smoke.cjs                         (this module)
 //   ORIGINAL_MODULE_DIR=<original memory-module> node tests/smoke.cjs
 //                                                (also checks the original module's backup check accepts our backup
@@ -115,6 +115,21 @@ test("'원작처럼 모두 쓰기': off by default, saved in settings, brings th
   assert.ok(!(await keys()).includes('notebook'));
   const bad = await M.call('POST', '/settings/lite-full', { on: 'yes' });
   assert.ok(bad.body?.error || bad.status >= 400, 'refuses a value that is not true or false');
+});
+
+test('people fill: found in the built memory, drafted, saved; the fact rides in the backup (checked by the original below)', async () => {
+  const found = (await M.call('POST', '/lite/chats/room1/person-fill/find', { name: '아델' })).body;
+  assert.ok(!found.error, found.error);
+  assert.ok(found.scenes.length > 0, 'scenes with 아델');
+  const draft = (await M.call('POST', '/lite/chats/room1/person-fill/draft', { name: '아델', sceneIds: found.scenes.map((s) => s.id) })).body;
+  assert.ok(!draft.error, draft.error);
+  assert.deepEqual(draft.sent, found.scenes.map((s) => s.id));
+  const saved = (await M.call('POST', '/lite/chats/room1/person-fill/save', { name: '아델', facts: [{ text: '경비대 사무실에 자주 들른다.', topic: 'life', sceneId: found.scenes[0].id }] })).body;
+  assert.ok(!saved.error, saved.error);
+  assert.equal(saved.added.length, 1);
+  const { body } = await M.call('GET', '/chats/room1/backup');
+  const fact = body.backup.files.scenes.facts.find((f) => f.id === saved.added[0]);
+  assert.deepEqual([fact?.about, fact?.liteFill, fact?.liteTopic, fact?.edited], ['아델', true, 'life', true]);
 });
 
 let backup;

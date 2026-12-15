@@ -2049,6 +2049,76 @@
   line-height: calc(16px * var(--ui));
   color: var(--ink-2);
 }
+.mem-pf-find {
+  align-self: flex-start;
+}
+.mem-pf-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 2px solid var(--line-soft);
+}
+.mem-pf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.mem-pf-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.mem-pf-go .field-hint {
+  flex: 1 1 12em;
+  min-width: 0;
+}
+.mem-pf-list {
+  display: flex;
+  flex-direction: column;
+}
+.mem-pf-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: calc(40px * var(--ui));
+  padding: 6px 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.mem-pf-row .selbox {
+  flex: none;
+  margin-top: 2px;
+}
+.mem-pf-row[aria-checked="false"] .mem-pf-text > span {
+  color: var(--ink-2);
+}
+.mem-pf-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mem-pf-text small {
+  font-size: calc(12px * var(--ui));
+  line-height: calc(16px * var(--ui));
+  color: var(--ink-2);
+}
+.mem-pf-id {
+  font-family: var(--font-meta);
+  font-weight: 700;
+  margin-right: 2px;
+}
+.mem-pf-sent {
+  overflow-wrap: anywhere;
+}
 .prop-source {
   max-height: calc(168px * var(--ui));
   overflow-y: auto;

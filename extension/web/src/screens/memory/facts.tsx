@@ -1,11 +1,12 @@
 // 사실 › 인물: facts that stay true per person and topic, conflicting records, picking several, adding facts.
 import type { ComponentChildren } from "preact";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { Icon } from "../../components/Icon.tsx";
 import { SelectBox } from "../../components/Library.tsx";
 import { confirm, Sheet } from "../../components/ui.tsx";
 import { lite, enc, FACT_TOPICS, isGroup, listText, mm, NONE_LABEL, room, running, type MmFact } from "./mm.ts";
 import { EmptyNote, Ko, MarkButtons, People, SceneLink, Section, Tag, TextField, useMem, useShown } from "./parts.tsx";
+import { PersonFillSheet } from "./person-fill.tsx";
 import { NewFactSheet } from "./scenes.tsx";
 
 export interface MmConflict {
@@ -84,6 +85,7 @@ export function FactsTab({ focus, conflicts }: { focus: string | null; conflicts
   const { store, info, act, chatId, busy, log } = useMem();
   const [edit, setEdit] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [filling, setFilling] = useState(false);
   const [picking, setPicking] = useState(false);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [moving, setMoving] = useState(false);
@@ -91,6 +93,8 @@ export function FactsTab({ focus, conflicts }: { focus: string | null; conflicts
   const [view, setView] = useState<TopicView | null>(null);
   const [tick, setTick] = useState(0);
   const [note, setNote] = useState<{ text: string; undo?: TopicBefore } | null>(null);
+  /** The library lives in a shadow root: a person's group is looked up from there, not from the page */
+  const lead = useRef<HTMLParagraphElement>(null);
   useEffect(() => {
     if (focus) setEdit(focus);
   }, [focus]);
@@ -254,11 +258,15 @@ export function FactsTab({ focus, conflicts }: { focus: string | null; conflicts
 
   return (
     <>
-      <p class="field-hint mem-lead">사람마다 앞으로도 계속 맞는 설정 · 성격 · 과거 · 관계예요. 사람과 주제마다 접어 두었고, 한 줄을 누르면 고칠 수 있어요.</p>
+      <p class="field-hint mem-lead" ref={lead}>사람마다 앞으로도 계속 맞는 설정 · 성격 · 과거 · 관계예요. 사람과 주제마다 접어 두었고, 한 줄을 누르면 고칠 수 있어요.</p>
       <div class="btn-row">
         <button class="btn small" onClick={() => setAdding(true)} disabled={!store.scenes.length}>
           <Icon name="plus" />
           사실 더하기
+        </button>
+        <button class="btn small" onClick={() => setFilling(true)} disabled={!store.scenes.length}>
+          <Icon name="search" />
+          인물 찾아 채우기
         </button>
         {store.facts.length > 0 && (
           <button class="btn small" aria-pressed={picking} onClick={() => (picking ? endPicking() : setPicking(true))}>
@@ -453,6 +461,21 @@ export function FactsTab({ focus, conflicts }: { focus: string | null; conflicts
         />
       )}
       {adding && <NewFactSheet onClose={() => setAdding(false)} />}
+      {filling && (
+        <PersonFillSheet
+          onClose={() => setFilling(false)}
+          onDone={(about) => {
+            // The person the facts went to is opened and scrolled to (their group when nothing is filtered)
+            folds.set(`${chatId}|person|${about}|all`, true);
+            setFilter("all");
+            setFilling(false);
+            window.setTimeout(() => {
+              const root = lead.current?.getRootNode() as Document | ShadowRoot | undefined;
+              root?.querySelector(`[data-fact-person="${CSS.escape(about)}"]`)?.scrollIntoView({ block: "start" });
+            }, 60);
+          }}
+        />
+      )}
     </>
   );
 }
@@ -472,6 +495,7 @@ function PersonFold(props: { id: string; title: string; count: string; open: boo
   return (
     <details
       class="mem-panel mem-fold mem-ft-person"
+      data-fact-person={props.title}
       open={open}
       onToggle={(e) => {
         const now = (e.currentTarget as HTMLDetailsElement).open;
