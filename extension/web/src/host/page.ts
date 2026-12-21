@@ -8,8 +8,14 @@ export const PANEL_GEO_KEY = "memory-module-panel-geometry";
 export const THEME_KEY = "memory-module-theme";
 const LAST_ROOM_KEY = "memory-module-lite-room";
 
+/**
+ * The chat open in this tab. Marinara 2.5.4 keeps it in the tab's own address (?chat=…), so two tabs can have different
+ * rooms open; older ones only write down the chat opened last in any tab.
+ */
 export function activeChatId(): string {
   try {
+    const named = new URLSearchParams(location.search).get("chat")?.trim();
+    if (named && /^[\w-]{1,128}$/.test(named)) return named;
     return localStorage.getItem("marinara-active-chat-id") || "";
   } catch {
     return "";

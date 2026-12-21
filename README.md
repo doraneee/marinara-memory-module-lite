@@ -5,7 +5,7 @@ tlsiddl님의 **[기억 서재](https://github.com/tlsiddl/marinara-memory-modul
 > **비공식입니다.** Marinara Engine · Pasta-Devs와 관련이 없고, 원작자의 판도 아닙니다. 원작 기억 서재가 무엇을 하는지는
 > [원작 README](https://github.com/tlsiddl/marinara-memory-module#readme)를 봐 주세요. 이 문서에는 **달라진 것**만 적습니다.
 
-지금 버전: **0.39.10-lite.2** (원작 0.39.10 기준) · 변경 내역은 [CHANGELOG.md](CHANGELOG.md)
+지금 버전: **0.39.10-lite.3** (원작 0.39.10 기준) · 마리나라 **2.5.1 ~ 2.5.4**에서 이것 하나로 씁니다 · 변경 내역은 [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -71,6 +71,7 @@ tlsiddl님의 **[기억 서재](https://github.com/tlsiddl/marinara-memory-modul
 - **끝나지 않은 일**: 답장 두세 개가 쌓였을 때 한 번에 읽어요('분량이 쌓였을 때'). 방금 지킨 약속이 답장 한두 번 동안 남을 수 있지만, 그사이 대화는 답장 모델이 원문으로 보고 있어서 대개 티가 안 납니다.
 - **오래된 항목 점검**: 원작은 답장 15번마다 오래된 항목을 하나씩 다시 물어요. 제 방에서는 마지막 점검이 13번 불러서 닫은 것도 고친 것도 없었어요. 라이트판은 그대로인 항목일수록 드물게 물어요.
 - **식사 내용 정리**: 같은 음식끼리 묶으려고 한 번 더 부르던 호출을 없앴어요. 약한 모델에서 되풀이되던 호출도 사라져요.
+- **아직 정리 전인 메시지**: 메시지 수 제한 때문에 답장에서 빠졌는데 아직 장면으로 정리하기 전이면, 그 답장에만 원문 그대로 같이 넣어요. 보통 답장에는 아무것도 붙지 않아요.
 
 회상 방식 · 대사 확인 방식 · 끝나지 않은 일을 읽는 때는 설정에서 원작 방식으로 되돌릴 수 있고, 방마다 회상 방식과 기억 정리 연결(모델)을 따로 고를 수도 있어요.
 
@@ -134,10 +135,11 @@ curl -fsSL https://raw.githubusercontent.com/doraneee/marinara-memory-module-lit
 - 마리나라 폴더를 찾지 못하면: `MARINARA_DIR=/마리나라/폴더 sh install.sh`
 - 컨테이너가 여럿이면: `MARINARA_CONTAINER=컨테이너이름 sh install.sh`
 - 바로 전 판으로 되돌리기: `sh install.sh rollback` (한 줄 명령이면 끝의 `sh`를 `sh -s -- rollback`으로)
+- **마리나라를 올리거나 옮기기 전에**: 마리나라의 백업(Download Backup)에는 기억 서재의 기억이 들어가지 않습니다. 서재의 백업 탭에서 방마다 따로 받아 두세요.
 - **Windows (베타)**: 마리나라 폴더에서 PowerShell을 열고 `irm https://raw.githubusercontent.com/doraneee/marinara-memory-module-lite/main/install.ps1 | iex` (또는 저장소를 푼 폴더에서 `powershell -ExecutionPolicy Bypass -File .\install.ps1`)
 - 서버를 켤 때 `MEMORY_MODULE_FULL=1`을 주면 '원작 기능 모두 쓰기'와 상관없이 늘 원작처럼 씁니다(그때는 화면에서 바꿀 수 없습니다).
 
-마리나라 로그에 `[memory-module] v0.39.10-lite.2 applied: …` 줄이 보이면 들어간 것입니다.
+마리나라 로그에 `[memory-module] v0.39.10-lite.3 applied: …` 줄이 보이면 들어간 것입니다.
 
 ### 2. 화면 (확장)
 
@@ -167,6 +169,7 @@ curl -fsSL https://raw.githubusercontent.com/doraneee/marinara-memory-module-lit
 - 시험 (Node 20+):
   - `node --test tests/smoke.cjs` — 가짜 마리나라 · 가짜 기억 모델로 정리 · 말꼬리 · 대사 검수 · 소품 백업 · 사본 · 임베딩 백업 · 메시지 지움 알아채기
   - `node --test tests/person-fill.cjs` — 인물 찾아 채우기(찾기 · AI 초안 · 넣기)
+  - `node --test tests/window.cjs` — 답장에 그대로 가는 메시지와 기억 사이에 빈 곳이 없는지(메시지 수 제한 · 묶어 빼기 · 요약으로 숨긴 메시지 · 이야기 속 문자)
   - `ORIGINAL_MODULE_DIR=<원작 저장소>/memory-module node --test tests/smoke.cjs tests/upgrade.cjs` — 원작과 데이터 오가기까지
 - 마리나라 없이 화면 보기: `node tests/preview-server.cjs` 후 http://localhost:8787/?room=room1 (가짜 채팅방 두 개)
 

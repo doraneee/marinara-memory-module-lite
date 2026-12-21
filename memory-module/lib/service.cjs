@@ -814,7 +814,7 @@ function removeRoomFiles(chatId) {
 
 /** Everything held in memory for one room (not the files). The next read loads from disk again. */
 function clearRoomCaches(chatId) {
-  for (const map of [cache, windows, sceneCache, namesCache, addressCache, stateCache, placesCache, conflictsCache, keepsakesCache, notebookCache, trackersCache, recallPrefsCache, selectedViews, vectorCache, liteVectorWrites, chatLangs, langRecords, replyLedgers, translationCache, displayTranslationStatus, preparing, replyViews, speakerColors, recalls, turnQuery, storyDays, storyNow, mysteryRuns]) map.delete(chatId);
+  for (const map of [cache, windows, sceneCache, namesCache, addressCache, stateCache, placesCache, conflictsCache, keepsakesCache, notebookCache, trackersCache, recallPrefsCache, selectedViews, vectorCache, liteVectorWrites, chatLangs, langRecords, replyLedgers, translationCache, displayTranslationStatus, preparing, replyViews, speakerColors, recalls, turnQuery, storyDays, storyNow, mysteryRuns, liteUnread]) map.delete(chatId);
   { const timer = translationTimers.get(chatId); if (timer) { clearTimeout(timer); translationTimers.delete(chatId); } }
   // A finished notebook job's status goes with the room's caches; one still running is stopped by purge/cancel, not dropped here.
   if (notebookJobs.get(chatId)?.state !== 'running') notebookJobs.delete(chatId);
@@ -1743,14 +1743,26 @@ function liteSetKeep(chatId, keepIds, unkeepIds) {
   saveSettings({ ...all, chats: { ...(all.chats || {}), [chatId]: room } });
   return changed;
 }
+/**
+ * The messages Marinara's own chat summary hid ("Hide summarised messages"). Up to 2.5.3 the summary entries are in the
+ * chat's metadata; 2.5.4 keeps them apart and hands them out through getSummaryEntries.
+ */
+async function liteSummaryHidden(e, chatId) {
+  const ids = new Set();
+  try {
+    const metadata = (await e.chats.getById(chatId))?.metadata;
+    let entries = parseExtra(metadata).summaryEntries;
+    if (typeof e.chats.getSummaryEntries === 'function') {
+      try { entries = await e.chats.getSummaryEntries(chatId, metadata); } catch (error) { log(`chat ${chatId}: chat summaries could not be read (${error?.message || error})`); }
+    }
+    for (const entry of Array.isArray(entries) ? entries : []) for (const id of entry?.hiddenMessageIds || []) ids.add(id);
+  } catch {}
+  return ids;
+}
 async function liteAlignRows(chatId) {
   const e = await engine();
   const rows = await e.chats.listMessages(chatId);
-  const summarized = new Set();
-  try {
-    const meta = parseExtra((await e.chats.getById(chatId))?.metadata);
-    for (const entry of Array.isArray(meta.summaryEntries) ? meta.summaryEntries : []) for (const id of entry?.hiddenMessageIds || []) summarized.add(id);
-  } catch {}
+  const summarized = await liteSummaryHidden(e, chatId);
   const kept = liteKeptSet(chatId);
   return rows.map((row, index) => {
     const extra = parseExtra(row.extra);
@@ -1774,11 +1786,7 @@ async function chatMessages(chatId) {
   try { noteSourceKo(chatId, rows); } catch {}
   // Marinara's chat summary can hide the messages it summarized. Those are still the story: keep reading them,
   // or they would look deleted and the memory would be thrown away.
-  let summarized = new Set();
-  try {
-    const meta = parseExtra((await e.chats.getById(chatId))?.metadata);
-    for (const entry of Array.isArray(meta.summaryEntries) ? meta.summaryEntries : []) for (const id of entry?.hiddenMessageIds || []) summarized.add(id);
-  } catch {}
+  const summarized = await liteSummaryHidden(e, chatId);
   const out = [];
   const liteKept = liteKeptSet(chatId);
   for (const [index, row] of rows.entries()) {
@@ -1794,7 +1802,8 @@ async function chatMessages(chatId) {
     // The Korean translation saved with a reply (a chat translated for display), when it is of the text as it is now:
     // only for finding old lines by Korean words, never part of the story the memory reads.
     const tr = row.role !== 'user' && typeof extra.translation === 'string' && extra.translation.trim() && (!extra.translationSource || extra.translationSource === row.content) ? extra.translation.trim() : null;
-    out.push({ id: row.id, number: row.rowid ?? index + 1, speaker, role: row.role, content: String(row.content), swipe: row.activeSwipeIndex, ...(tr ? { tr } : {}) });
+    const whisper = Array.isArray(extra.hiddenFromAICharacterIds) && extra.hiddenFromAICharacterIds.length > 0;
+    out.push({ id: row.id, number: row.rowid ?? index + 1, speaker, role: row.role, content: String(row.content), swipe: row.activeSwipeIndex, ...(tr ? { tr } : {}), ...(whisper ? { whisper } : {}) });
   }
   await addTrackerClock(e, chatId, out);
   for (const m of out) delete m.swipe;
@@ -2049,16 +2058,182 @@ function settled(messages) {
   return messages.length && messages.at(-1).role !== 'user' ? messages.slice(0, -1) : messages;
 }
 
-/** How many of the newest messages the reply model sees directly in this chat. */
-async function chatWindow(chatId) {
+/**
+ * The room's message limit as Marinara keeps it, and how many old messages leave the reply's history at once.
+ * Marinara 2.5.4 can drop them in steps ("Drop Old Messages in Steps", historyDropStep, turned on together with the
+ * limit): with a limit of 30 and steps of 10 a reply gets 21 to 30 messages. step 1: one at a time (older Marinara, or the
+ * setting off). At most half the limit, as Marinara counts it. texts: the story's DM chats ({ chat id: up to when their
+ * texts are in the story }), kept by Marinara 2.5.4. counted: false when the messages a reply gets cannot be told from
+ * the limit (none set, or Marinara's Advanced Memory, which sizes the history by itself).
+ */
+async function liteChatLimit(chatId) {
   try {
     const e = await engine();
     const chat = await e.chats.getById(chatId);
-    const limit = Number(parseExtra(chat?.metadata).contextMessageLimit);
-    return Number.isInteger(limit) && limit > 0 ? limit : DEFAULT_WINDOW;
+    const meta = parseExtra(chat?.metadata);
+    const limit = Number(meta.contextMessageLimit);
+    if (!Number.isInteger(limit) || limit <= 0) return { limit: DEFAULT_WINDOW, step: 1, counted: false };
+    if (chat?.mode !== 'conversation' && meta.advancedMemory?.enabled === true) return { limit, step: 1, counted: false };
+    const saved = ['number', 'string'].includes(typeof meta.historyDropStep) ? Math.floor(Number(meta.historyDropStep)) : 1;
+    const step = Number.isFinite(saved) ? Math.max(1, Math.min(saved, 100, Math.floor(limit / 2))) : 1;
+    const texts = chat?.mode === 'roleplay' && meta.storyTextCursors && typeof meta.storyTextCursors === 'object' ? meta.storyTextCursors : {};
+    return { limit, step, counted: true, mode: chat?.mode, texts, summaries: chat?.mode === 'roleplay' && meta.hideSummarisedMessages === true };
   } catch {
-    return DEFAULT_WINDOW;
+    return { limit: DEFAULT_WINDOW, step: 1, counted: false };
   }
+}
+
+/**
+ * The room's messages as Marinara counts them against the limit: from the last start marker, without the hidden ones.
+ * story: a message the memory reads. The others (a text from a DM chat, a picture alone) take up room in the limit too.
+ */
+async function liteLimitRows(chatId, mode) {
+  const list = await (await engine()).chats.listMessages(chatId);
+  const rows = [];
+  for (const row of list) {
+    const extra = parseExtra(row.extra);
+    if (extra.isConversationStart) rows.length = 0;
+    if (extra.hiddenFromAI === true && (mode === 'roleplay' || mode === 'conversation')) continue;
+    rows.push({ id: row.id, role: row.role, at: row.createdAt, story: ['user', 'assistant', 'narrator'].includes(row.role) && !!String(row.content || '').trim() });
+  }
+  return rows;
+}
+
+/**
+ * How many of the story's DM chats have texts that are not in the story yet: Marinara 2.5.4 puts them in before the next
+ * message, one row a chat. Its DM chats: the private ones opened from it, and its linked chat when that is part of it.
+ */
+async function liteNewTexts(chatId, texts, rows) {
+  const e = await engine();
+  // Older Marinara (told by its chat summaries, see liteSummaryHidden) keeps texts out of the story.
+  if (typeof e.chats.getSummaryEntries !== 'function') return 0;
+  const story = await e.chats.getById(chatId);
+  if (parseExtra(story?.metadata).sceneStatus === 'active') return 0;
+  // The first time a chat has texts, only those after the story's last reply come in.
+  const lastReply = rows.findLast((m) => m.role === 'assistant' || m.role === 'narrator')?.at || '';
+  let count = 0;
+  for (const chat of await e.chats.list()) {
+    // Most rooms are no chat of this story: told without reading their settings through.
+    if (chat.mode !== 'conversation' || (chat.connectedChatId ? chat.connectedChatId !== chatId : typeof chat.metadata === 'string' && !chat.metadata.includes(chatId))) continue;
+    const meta = parseExtra(chat.metadata);
+    const ours = chat.connectedChatId ? chat.connectedChatId === chatId && story?.connectedChatId === chat.id && meta.linkedRoleplayInStory === true : meta.dmOriginChatId === chatId;
+    if (!ours) continue;
+    const newest = (await e.chats.listMessages(chat.id)).at(-1);
+    if (newest && String(newest.createdAt || '') > String(texts[chat.id] ?? lastReply)) count += 1;
+  }
+  return count;
+}
+
+/**
+ * How many of the newest messages the reply model sees directly in this chat, at the least: what leaves with the next
+ * reply has to be in the memory before that reply is made. Texts from DM chats come in between two replies and push
+ * messages out as well: room is kept for as many as came in at one time before.
+ */
+async function chatWindow(chatId) {
+  const { limit, step, counted, mode, texts } = await liteChatLimit(chatId);
+  if (!counted) return limit;
+  const least = step > 1 ? limit - step : limit;
+  let others = 0;
+  let most = Math.min(2, Object.keys(texts).length);
+  try {
+    let run = 0;
+    for (const row of (await liteLimitRows(chatId, mode)).slice(-least)) {
+      run = row.story ? 0 : run + 1;
+      if (run) others += 1;
+      if (run > most) most = run;
+    }
+  } catch {}
+  return Math.max(1, least - others - most);
+}
+
+/** Marinara's own count: whole steps from the oldest message, never past the newest user message beyond the limit itself. */
+function liteStepCut(rows, limit, step) {
+  const over = Math.max(0, rows.length - limit);
+  let cut = Math.min(rows.length - 1, Math.ceil(over / step) * step);
+  if (cut > over) {
+    const user = rows.findLastIndex((m) => m.role === 'user');
+    if (user >= 0) cut = Math.min(cut, Math.max(over, user));
+  }
+  return Math.max(0, cut);
+}
+
+/**
+ * The reply about to be made: how many of `view`'s newest messages it gets word for word (sent; its new user message not
+ * counted), and the ids of those the limit leaves out of it (left; null when nothing leaves or it cannot be told).
+ */
+async function liteReplyWindow(chatId, view, body) {
+  const { limit, step, counted, mode, texts, summaries } = await liteChatLimit(chatId);
+  const plain = Math.max(1, limit - (body?.userMessage ? 1 : 0));
+  if (!counted) return { sent: plain, left: null };
+  try {
+    let rows = await liteLimitRows(chatId, mode);
+    // A reply made again or continued: Marinara leaves out that reply, in a roleplay also everything after it.
+    const again = body?.regenerateMessageId || body?.continueMessageId;
+    const target = again ? rows.findIndex((m) => m.id === again) : -1;
+    if (target >= 0) rows = mode === 'roleplay' ? rows.slice(0, target + (body.regenerateMessageId ? 0 : 1)) : rows.filter((m) => m.id !== body.regenerateMessageId);
+    const added = !body?.impersonate && (body?.userMessage || body?.attachments?.length || body?.pendingSpatialTransition) ? [{ role: 'user' }] : [];
+    let least = plain;
+    let left = null;
+    // New texts may come in with this message (not all of them have to); the count that leaves the fewest is taken.
+    const coming = mode !== 'roleplay' || again || body?.impersonate ? 0 : await liteNewTexts(chatId, texts, rows);
+    for (let extra = 0; extra <= coming; extra++) {
+      const all = [...rows, ...Array.from({ length: extra }, () => ({ role: 'system' })), ...added];
+      if (all.length <= limit) continue;
+      // Marinara also leaves out messages its chat summary covers, so where the steps fall is not known: at the least.
+      const cut = summaries && step > 1 ? Math.max(0, all.length - (limit - step + 1)) : liteStepCut(all, limit, step);
+      const sent = new Set(all.slice(cut).map((m) => m.id));
+      const first = view.findIndex((m) => sent.has(m.id));
+      least = Math.min(least, first < 0 ? 1 : view.length - first);
+      if (!left || cut > left.length) left = all.slice(0, cut).map((m) => m.id);
+    }
+    return { sent: least, left };
+  } catch (error) {
+    log(`chat ${chatId}: the message limit could not be counted (${error?.message || error})`);
+    return { sent: Math.max(1, Math.min(plain, limit - step)), left: null };
+  }
+}
+
+/**
+ * Messages the limit leaves out of a reply although no scene holds them yet: the limit was just turned on or made
+ * smaller, texts pushed out more than usual, an old message was edited, or the memory model was slow or out of reach.
+ * They go into that reply's memory as they are, and are gone from it once a scene holds them.
+ */
+const LITE_UNREAD = {
+  ko: ['[최근 대화 바로 앞]', '(아직 기억으로 정리하지 못한 메시지, 원문 그대로. 이어지는 대화의 바로 앞이다.)'],
+  en: ['[Just before the recent messages]', '(Messages not taken into the memory yet, word for word. The conversation that follows goes on from here.)'],
+  zh: ['[最近对话之前]', '(尚未整理进记忆的消息，原文照录。后面的对话紧接在这之后。)'],
+};
+const liteUnread = new Map();
+/** Notes them for the reply about to be made. Not: talk outside the story, or what one of the characters is not to see. */
+function liteNoteUnread(chatId, view, left) {
+  const store = left && scenesForReply(chatId);
+  const out = new Set(left || []);
+  const read = new Set((store?.covered || []).map((m) => m.id));
+  const list = store?.scenes?.length ? view.filter((m) => out.has(m.id) && !read.has(m.id) && !m.gap && !m.ooc && !m.whisper && m.content.trim()) : [];
+  if (!list.length) return liteUnread.delete(chatId);
+  log(`chat ${chatId}: ${list.length} message(s) no scene holds yet (${list[0].number}~${list.at(-1).number}) go into this reply as they are`);
+  liteUnread.set(chatId, list.slice(-200).map(({ id, number, speaker, content }) => ({ id, number, speaker, content })));
+}
+/** The noted messages still in no scene that fit in half the memory, the newest first in line; { items, text }. */
+function liteUnreadBlock(chatId) {
+  const noted = chatEnabled(chatId) && liteUnread.get(chatId);
+  if (!noted) return { items: [], text: '' };
+  const read = new Set((scenesForReply(chatId)?.covered || []).map((m) => m.id));
+  const [head, note] = LITE_UNREAD[memoryLanguage(chatId)] || LITE_UNREAD.ko;
+  let room = Math.floor(memoryMaxChars() / 2) - head.length - note.length - 2;
+  const items = [];
+  const lines = [];
+  for (const m of noted.filter((x) => !read.has(x.id)).reverse()) {
+    // Later lines of a message are set in, so nothing in it reads as a heading of the memory.
+    let line = `${m.speaker}: ${m.content.trim().replace(/\n/g, '\n  ')}`;
+    // Even one message can be longer than the room: its end, which the conversation goes on from.
+    if (!lines.length && line.length > room) line = `${m.speaker}: …${line.slice(m.speaker.length + 3 - room)}`;
+    if (line.length > room) break;
+    items.unshift(m);
+    lines.unshift(line);
+    room -= line.length + 1;
+  }
+  return { items, text: lines.length ? [head, note, ...lines].join('\n') : '' };
 }
 
 /* ---------- memory model ---------- */
@@ -4047,7 +4222,11 @@ async function liteCompare(chatId, scenes = loadScenes(chatId), ledger = loadLed
   if (scenes?.scenes?.length && report.scenes && !report.scenes.aligned) {
     const lossless = d.plan(rows, scenes, ledger, { keepChanged: true, ledgerKeeps: restore });
     const safe = lossless.report.safe;
-    reread = liteLoss(scenes, d.viewAfter(rows, safe ? lossless : null), safe && lossless.covered ? lossless.covered : scenes.covered || []);
+    const seen = safe && lossless.covered ? lossless.covered : scenes.covered || [];
+    // The tracker's marks are on the chat's messages, not on these rows: without them every message would count as changed.
+    const clocks = new Map((await chatMessages(chatId)).map((m) => [m.id, m.c]));
+    const own = new Map(seen.map((m) => [m.id, m.c]));
+    reread = liteLoss(scenes, d.viewAfter(rows, safe ? lossless : null).map((m) => ({ ...m, c: clocks.has(m.id) ? clocks.get(m.id) : own.get(m.id) })), seen);
   }
   const canAccept = report.safe && (!report.scenes || report.scenes.fixable);
   const liteRedoIds = !restore && canAccept && scenes?.scenes?.length && report.scenes?.changed && typeof liteRedoTargets === 'function' ? liteRedoTargets(scenes, plan.covered) : [];
@@ -5627,7 +5806,15 @@ function renderLedger(chatId) {
   return lore ? `${SETUP_LORE_HEAD}\n${lore}${text ? `\n\n${text}` : ''}` : text;
 }
 function renderLedgerBody(chatId) {
-  const source = renderMemorySource(chatId);
+  const unread = liteUnreadBlock(chatId).text;
+  const text = renderLedgerText(chatId, memoryMaxChars() - (unread ? unread.length + 2 : 0));
+  if (!unread || !text) return text;
+  // Right above the closing instructions: the last thing before the conversation it leads into.
+  const end = text.lastIndexOf('\n\n[End of memory');
+  return end < 0 ? `${text}\n\n${unread}` : `${text.slice(0, end)}\n\n${unread}${text.slice(end)}`;
+}
+function renderLedgerText(chatId, max) {
+  const source = renderMemorySource(chatId, max);
   if (!source) return '';
   let note = renderNotes.get(chatId);
   const target = memoryLanguage(chatId);
@@ -5638,7 +5825,6 @@ function renderLedgerBody(chatId) {
   let { text } = T.translateText(source, target, lookup, { names });
   // Translated text can come out longer than the original (English takes more letters than Korean): the memory is
   // chosen again with less room so the translation still fits the same limit, instead of being cut at the end.
-  const max = memoryMaxChars();
   if (text.length > max) {
     // The opening and closing instructions are the same in every language; only the rest grows.
     const style = settings().recallStyle;
@@ -5849,7 +6035,8 @@ function recallReport(chatId) {
   const prefs = activePrefs(chatId, scenes);
   const out = { sections: [], marks: [] };
   const trace = {};
-  if (scenes || ledger) renderMemorySource(chatId, memoryMaxChars(), trace);
+  const unread = liteUnreadBlock(chatId);
+  if (scenes || ledger) renderMemorySource(chatId, memoryMaxChars() - (unread.text ? unread.text.length + 2 : 0), trace);
   const query = turnQuery.get(chatId) || '';
   const recall = recalls.get(chatId);
   const here = scenes ? lastScenePeople(scenes) : [];
@@ -5910,6 +6097,8 @@ function recallReport(chatId) {
   }));
   const picked = new Map((selectedViews.get(chatId) || []).map((e) => [e.id, e]));
   section('selected', (trace.selected || []).map((id) => ({ id: null, kind: 'selected', title: String(picked.get(id)?.title || '직접 선택한 기억').slice(0, 80), pinned: false, reasons: Rp.labelled([{ kind: 'selected' }]) })));
+
+  section('최근 대화 바로 앞', unread.items.map((m) => ({ id: null, kind: 'unread', title: `${m.number}번 메시지`, pinned: false, reasons: [{ kind: 'unread', label: '아직 장면으로 정리하기 전이라 원문 그대로' }] })));
 
   // Everything marked, whether or not it is in the reply now (so a 빼기 can be undone from the preview).
   const livePins = (ids, state) => ids.map((id) => {
@@ -8894,9 +9083,10 @@ async function syncBeforeReply(chatId, body) {
   if (now) storyNow.set(chatId, now);
   const day = L.storyDate(view);
   if (day) storyDays.set(chatId, day);
-  const window = await chatWindow(chatId);
-  windows.set(chatId, S.firstInsideWindow(view, Math.max(1, window - (body?.userMessage ? 1 : 0))));
+  const { sent, left } = await liteReplyWindow(chatId, view, body);
+  windows.set(chatId, S.firstInsideWindow(view, sent));
   checkScenesBeforeReply(chatId, view);
+  liteNoteUnread(chatId, view, left);
   selectedForView(chatId, view);
   await recallBeforeReply(chatId, view, body?.userMessage, body?.liteSameTurn === true);
   await translateBeforeReply(chatId).catch(() => {});
@@ -11007,6 +11197,7 @@ Object.assign(module.exports._test, {
   ...(typeof litePaceChars !== 'undefined' ? { litePaceChars } : {}),
   ...(typeof litePaceMeasure !== 'undefined' ? { litePaceMeasure } : {}),
   ...(typeof litePaceWait !== 'undefined' ? { litePaceWait } : {}),
+  ...(typeof liteReplyWindow !== 'undefined' ? { chatWindow, liteReplyWindow, liteStepCut, liteUnread, liteUnreadBlock } : {}),
   ...(typeof litePaceBehind !== 'undefined' ? { litePaceBehind } : {}),
   ...(typeof litePaceNote !== 'undefined' ? { litePaceNote } : {}),
   ...(typeof litePaceInto !== 'undefined' ? { litePaceInto } : {}),

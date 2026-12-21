@@ -23,7 +23,7 @@ function startFakeModel() {
 }
 
 /** Loads a memory module (its lib/service.cjs) with a fresh data folder and an in-memory Marinara. */
-function loadModule(moduleDir, { dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-test-')), chats = {}, characters = {}, llm } = {}) {
+function loadModule(moduleDir, { dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-test-')), chats = {}, characters = {}, llm, summaryTable = null, gameStates = null } = {}) {
   process.env.DATA_DIR = dataDir;
   process.env.MEMORY_MODULE_ANY_PROCESS = '1';
   // What Marinara's runtime hook would announce: the module's own version
@@ -49,17 +49,19 @@ function loadModule(moduleDir, { dataDir = fs.mkdtempSync(path.join(os.tmpdir(),
   const conn = { id: 'conn1', name: 'fake memory model', provider: 'openai', model: 'fake-memory', baseUrl: llm, apiKey: 'k', embeddingModel: 'fake-embed' };
   X.setEngine({
     chats: {
-      async getById(id) { const c = chats[id]; return c ? { id, name: c.name, mode: c.mode || 'roleplay', characterIds: JSON.stringify(c.characterIds || []), personaId: null, groupId: null, metadata: '{}', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' } : null; },
-      async list() { return Object.keys(chats).map((id) => ({ id, name: chats[id].name, mode: chats[id].mode || 'roleplay', metadata: '{}', updatedAt: '2026-01-01T00:00:00Z' })); },
+      async getById(id) { const c = chats[id]; return c ? { id, name: c.name, mode: c.mode || 'roleplay', characterIds: JSON.stringify(c.characterIds || []), personaId: null, groupId: null, connectedChatId: c.connectedChatId || null, metadata: JSON.stringify(c.metadata || {}), createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' } : null; },
+      async list() { return Object.keys(chats).map((id) => ({ id, name: chats[id].name, mode: chats[id].mode || 'roleplay', connectedChatId: chats[id].connectedChatId || null, metadata: JSON.stringify(chats[id].metadata || {}), updatedAt: '2026-01-01T00:00:00Z' })); },
       async listByGroup() { return []; },
-      async listMessages(id) { return (chats[id]?.messages || []).map((m) => ({ id: m.id, chatId: id, role: m.role, characterId: m.characterId || null, content: m.content, extra: JSON.stringify(m.role === 'user' ? { personaSnapshot: { name: chats[id].persona } } : {}), activeSwipeIndex: 0 })); },
+      async listMessages(id) { return (chats[id]?.messages || []).map((m) => ({ id: m.id, chatId: id, role: m.role, createdAt: m.createdAt || '2026-01-01T00:00:00Z', characterId: m.characterId || null, content: m.content, extra: JSON.stringify({ ...(m.role === 'user' ? { personaSnapshot: { name: chats[id].persona } } : {}), ...(m.extra || {}) }), activeSwipeIndex: 0 })); },
+      // Marinara 2.5.4 keeps the chat summaries apart from the room's metadata
+      ...(summaryTable ? { async getSummaryEntries(id) { return summaryTable[id] || []; } } : {}),
       async updateMessageContent() {},
     },
     characters: { async getById(id) { const c = characters[id]; return c ? { id, data: JSON.stringify({ name: c }) } : null; } },
     connections: { async list() { return [conn]; }, async getWithKey(id) { return id === conn.id ? conn : null; } },
     createLLMProvider: () => provider,
     resolveBaseUrl: (c) => c.baseUrl,
-    gameStates: null,
+    gameStates,
   });
   const routes = [];
   const compile = (p) => { const keys = []; const src = p.split('/').map((s) => (s.startsWith(':') ? (keys.push(s.slice(1)), '([^/]+)') : s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('/'); return { re: new RegExp(`^${src}/?$`), keys }; };
