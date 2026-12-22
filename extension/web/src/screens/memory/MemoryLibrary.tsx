@@ -159,43 +159,64 @@ export default function MemoryLibrary({
   }, []);
 
   const shaped = (next: MmInfo): MmInfo => (clock === "real" ? withRealToday(next, todayKey()) : next);
+  // Answers can come back out of order. Called before asking; what it returns says afterwards whether to show the answer:
+  // not once a later question has been answered, and not in another room.
+  const order = useRef<Record<string, { asked: number; shown: number }>>({});
+  const asking = (what: string) => {
+    const o = (order.current[what] ??= { asked: 0, shown: 0 });
+    const turn = ++o.asked;
+    return () => {
+      if (roomRef.current !== chatId || turn < o.shown) return false;
+      o.shown = turn;
+      return true;
+    };
+  };
   const fetchInfo = async () => {
+    const show = asking("info");
     const next = shaped(await mm.get<MmInfo>(room(chatId)));
-    if (roomRef.current !== chatId) return null;
-    setInfo(next);
-    setFailed(null);
-    return next;
+    if (show()) {
+      setInfo(next);
+      setFailed(null);
+    }
+    return roomRef.current === chatId ? next : null;
   };
   const fetchStore = async () => {
     storeStale.current = false;
+    const show = asking("store");
     const next = await mm.get<MmStore>(room(chatId, "/scenes"));
-    if (roomRef.current === chatId) setStore(next);
+    if (show()) setStore(next);
   };
   const fetchThreads = async (stamp?: unknown) => {
+    const show = asking("threads");
     const next = await mm.get<{ threads: MmThread[] }>(room(chatId, "/threads"));
-    if (roomRef.current !== chatId) return;
+    if (!show()) return;
     setThreads(next.threads ?? []);
     stamps.current.threads = stamp;
   };
   const fetchConflicts = async () => {
+    const show = asking("conflicts");
     const next = await mm.get<MmConflicts>(room(chatId, "/conflicts")).catch(() => null);
-    if (roomRef.current === chatId) setConflicts(next);
+    if (show()) setConflicts(next);
   };
   const fetchWorld = async () => {
+    const show = asking("world");
     const next = await mm.get<World>(room(chatId, "/world")).catch(() => null);
-    if (roomRef.current === chatId) setWorld(next);
+    if (show()) setWorld(next);
   };
   const fetchNames = async () => {
+    const show = asking("names");
     const next = await mm.get<Names>(room(chatId, "/names")).catch(() => null);
-    if (roomRef.current === chatId) setNames(next);
+    if (show()) setNames(next);
   };
   const fetchStatus = async () => {
+    const show = asking("status");
     const next = await mm.get<MmStatus>("/status").catch(() => null);
-    if (roomRef.current === chatId) setStatus(next);
+    if (show()) setStatus(next);
   };
   const fetchTr = async (stamp?: unknown) => {
+    const show = asking("tr");
     const next = await mm.get<MmTranslations>(room(chatId, "/translations")).catch((error) => ({ error: error instanceof Error ? error.message : String(error) }) as MmTranslations);
-    if (roomRef.current !== chatId) return;
+    if (!show()) return;
     setTr(next);
     stamps.current.tr = stamp;
   };
@@ -263,8 +284,9 @@ export default function MemoryLibrary({
         return;
       }
       try {
+        const show = asking("info");
         const next = shaped(await mm.get<MmInfo>(room(chatId)));
-        if (roomRef.current !== chatId) return;
+        if (!show()) return;
         const scenesKey = `${next.scenes?.count}:${next.scenes?.coveredThrough}:${next.scenes?.chapters}:${next.scenes?.facts}`;
         const ended = was && !running(next);
         if (ended || (running(next) && scenesKey !== stamps.current.scenes)) {

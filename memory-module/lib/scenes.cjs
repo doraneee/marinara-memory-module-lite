@@ -579,7 +579,7 @@ function oldPlace(place) {
   const t = String(place || '');
   if (t.length !== 60 || /[가-힣]/.test(t) || /[.)]$/.test(t)) return place;
   const at = Math.max(t.lastIndexOf(', '), t.lastIndexOf(' / '));
-  return at > 20 ? t.slice(0, at) : t.slice(0, t.lastIndexOf(' ')).replace(/[s,/·-]+$/, '');
+  return at > 20 ? t.slice(0, at) : t.slice(0, t.lastIndexOf(' ')).replace(/[\s,/·-]+$/, '');
 }
 function placeText(value) {
   const text = cleanText(value, 400);
@@ -588,7 +588,7 @@ function placeText(value) {
   if (text.length <= room) return text;
   const cut = text.slice(0, room);
   const at = Math.max(cut.lastIndexOf(', '), cut.lastIndexOf(' / '), cut.lastIndexOf(' · '));
-  return (at > room / 3 ? cut.slice(0, at) : cut.slice(0, Math.max(cut.lastIndexOf(' '), room / 2))).replace(/[s,/·-]+$/, '');
+  return (at > room / 3 ? cut.slice(0, at) : cut.slice(0, Math.max(cut.lastIndexOf(' '), room / 2))).replace(/[\s,/·-]+$/, '');
 }
 
 /** A saved summary that was cut in the middle of a sentence (before summaries were kept whole). */
@@ -763,6 +763,28 @@ function stripAbout(text, about) {
 function liveFacts(store) {
   const ids = new Set(store.facts.map((f) => f.id));
   return store.facts.filter((f) => !(f.replacedBy && ids.has(f.replacedBy)));
+}
+/**
+ * Take a fact out by hand. The facts it was merged from say the same and go with it (they would come back to life);
+ * an older fact it only replaced comes back. A fact merged from the one taken out stays as it is. Returns the ids gone.
+ */
+function liteDropFact(store, id) {
+  const gone = new Set();
+  const take = (factId) => {
+    const fact = gone.has(factId) ? null : store.facts.find((f) => f.id === factId);
+    if (!fact) return;
+    gone.add(factId);
+    for (const source of fact.sources || []) if (store.facts.some((f) => f.id === source && f.replacedBy === factId)) take(source);
+  };
+  take(id);
+  if (!gone.size) return [];
+  store.facts = store.facts.filter((f) => !gone.has(f.id));
+  for (const f of store.facts) {
+    if (!f.sources?.some((x) => gone.has(x))) continue;
+    f.sources = f.sources.filter((x) => !gone.has(x));
+    if (!f.sources.length) delete f.sources;
+  }
+  return [...gone];
 }
 
 function sameFact(a, b) {
@@ -2006,12 +2028,18 @@ function vocativeTerms(text, names, opts = {}) {
   }
   return [...found.values()];
 }
-/** The people the room's address book says these terms call. */
-function bookedIn(text, names, book) {
+/**
+ * The people the room's address book says these terms call. A term of the user's own (book.own) decides; one the program
+ * noticed by itself only fills in: never against the speaker `line` already has (two people may call each other the
+ * same) and never beside a listener it already has.
+ */
+function bookedIn(text, names, book, line = null) {
   const out = [];
   for (const { key } of vocativeTerms(text, names)) {
     const who = book.get(key);
-    if (who && !out.includes(who)) out.push(who);
+    if (!who || out.includes(who)) continue;
+    if (line && !book.own?.has(key) && (samePerson(who, line.by, names) || certainTo(line).some((t) => !samePerson(t, who, names)))) continue;
+    out.push(who);
   }
   return out;
 }
@@ -2512,33 +2540,6 @@ function liteStoryHeld(store, messages, info = liteStoryInfo()) {
   if (whos.size === 1) out.who = [...whos][0];
   return out;
 }
-function litePronounWhoV1(env, i, kind) {
-  const { info, all, t } = env;
-  const major = litePronounMajor(env.messages);
-  if (major !== 'any' && major !== kind) return null;
-  const pov = liteStoryPov(info);
-  const same = (a, b) => samePerson(a, b, all);
-  const uniq = (list) => list.filter((n, k) => n && list.findIndex((u) => u && same(u, n)) === k);
-  const notPov = (n) => !(pov && liteSameish(n, pov, all));
-  const listed = (env.present || []).filter((n) => typeof n === 'string' && n.trim() && !LITE_TAG_SELF.test(n.trim()));
-  const others = uniq(listed.map((n) => liteStoryPerson(info, n, all) || n.trim())).filter(notPov);
-  const leads = uniq((info.people || []).filter((n) => typeof n === 'string' && n.trim())).filter(notPov);
-  let cand = null;
-  if (listed.length) {
-    if (others.length === 1) cand = others[0];
-    else if (leads.length === 1 && others.some((n) => liteSameish(n, leads[0], all))) cand = leads[0];
-  } else if (leads.length === 1) cand = leads[0];
-  if (!cand) return null;
-  const back = liteBackNarration(t, i);
-  if (back.some((s) => LITE_TAG_STRANGER.test(s))) return null;
-  const proper = liteProperWords(env.messages);
-  const mine = (name) => {
-    const p = liteStoryPerson(info, name, all) || name;
-    return liteSameish(p, cand, all) || (!!pov && liteSameish(p, pov, all));
-  };
-  for (const s of back) if (liteNamesIn(s, all, proper, info).some((name) => !mine(name))) return null;
-  return cand;
-}
 function liteStorySoft(store, scene, line, names, messages, given = null) {
   const info = given || liteStoryInfo();
   if (!info || !line?.m || !line.q) return null;
@@ -2796,7 +2797,7 @@ function quoteFactsRaw(q, message, names, scope, ctx = {}) {
   const addressed = addressedIn(quoteText(q), names);
   const titled = [...new Set(addressed.titles.map((t) => ctx.titles?.get(t)).filter(Boolean))];
   // People the room's address book says these terms call (a nickname the story keeps using for one person).
-  const booked = ctx.address?.size ? bookedIn(quoteText(q), names, ctx.address).filter((n) => !addressed.names.some((a) => samePerson(a, n, names))) : [];
+  const booked = ctx.address?.size ? bookedIn(quoteText(q), names, ctx.address, liteTurnMark(q) ? null : q).filter((n) => !addressed.names.some((a) => samePerson(a, n, names))) : [];
   const tag = parseLine(message.sentences[at]).by || null;
   const liteOwn = typeof liteStoryOwn === 'function' ? liteStoryOwn(message, at, names) : null;
   const liteSaid = liteOwn?.who && !addressed.names.some((n) => samePerson(n, liteOwn.who, names)) ? liteOwn.who : null;
@@ -2960,7 +2961,10 @@ const ATTRIBUTION_RULES_VERSION = 9;
  */
 function attributionFingerprint(e) {
   const violations = e.facts ? ruleViolations(e.q, e.facts, e.names) : [];
-  return L.hashText(JSON.stringify([ATTRIBUTION_RULES_VERSION, e.m.id || null, e.m.h || null, e.context, e.q.by || null, e.q.to || null, e.names, violations, ...(e.q.toGuess ? ['guess'] : []), ...(e.facts?.booked?.length ? ['book', ...e.facts.booked] : [])]));
+  // People a term of the address book calls count only while the line does not say so itself: a term that tells
+  // nothing new is no reason to ask about the line again.
+  const booked = (e.facts?.booked || []).filter((n) => samePerson(n, e.q.by, e.names) || !splitTo(e.q.to).some((t) => samePerson(t, n, e.names)));
+  return L.hashText(JSON.stringify([ATTRIBUTION_RULES_VERSION, e.m.id || null, e.m.h || null, e.context, e.q.by || null, e.q.to || null, e.names, violations, ...(e.q.toGuess ? ['guess'] : []), ...(booked.length ? ['book', ...booked] : [])]));
 }
 
 /**
@@ -3134,12 +3138,13 @@ function liteTurnPass(store, seen, messages, order, ctx = {}) {
     return { q, m, source, event, facts, short: true };
   };
   const terms = ctx.address?.size ? ctx.address : liteTurnTerms();
-  const callsOf = (text, names, called) => {
+  const callsOf = (text, names, called, line = null) => {
     const out = [...called];
-    if (terms) for (const n of bookedIn(text, names, terms)) if (!out.some((o) => samePerson(o, n, names))) out.push(n);
+    if (terms) for (const n of bookedIn(text, names, terms, line)) if (!out.some((o) => samePerson(o, n, names))) out.push(n);
     return out;
   };
-  const lineCalls = (x) => (x.live && x.line.facts ? callsOf(quoteText(x.line.q), x.names, [...(x.line.facts.addressed || []), ...(x.line.facts.titled || [])]) : []);
+  // A speaker these rules worked out themselves (liteTurnMark) is worked out again: it speaks against no term.
+  const lineCalls = (x) => (x.live && x.line.facts ? callsOf(quoteText(x.line.q), x.names, [...(x.line.facts.addressed || []), ...(x.line.facts.titled || [])], liteTurnMark(x.line.q) ? null : x.line.q) : []);
   const ghostOf = (m, i, names) => {
     const s = m.sentences?.[i];
     if (s == null || isTranslation(s)) return null;
@@ -3149,7 +3154,7 @@ function liteTurnPass(store, seen, messages, order, ctx = {}) {
     const titled = [...new Set(a.titles.map((x) => ctx.titles?.get(x)).filter(Boolean))];
     const narration = narrationSpeaker(m.sentences, i, names);
     const label = by && !(narration && !samePerson(narration, by, names)) ? by : null;
-    return { text, speaker: label || narration || null, role: narration ? null : narrationRole(m.sentences, i), called: callsOf(text, names, [...a.names, ...titled]) };
+    return { text, speaker: label || narration || null, role: narration ? null : narrationRole(m.sentences, i), called: callsOf(text, names, [...a.names, ...titled], { by: label || narration || null }) };
   };
   const at = new Map();
   const put = (key, x) => {
@@ -5652,6 +5657,7 @@ module.exports = {
   placeText,
   MERGED_MAX,
   liveFacts,
+  liteDropFact,
   sameFact,
   ...(typeof liteFixSpans === 'function' ? { liteFixSpans, liteSpan, liteSpanEnd, liteDayOf } : {}),
   liteFactTopics: typeof liteFactTopicKey === 'function' ? { list: LITE_FACT_TOPICS, key: liteFactTopicKey, prompt: liteFactTopicPrompt, of: liteFactTopicOf, inherit: liteFactTopicInherit, sortPrompt: liteFactSortPrompt, sortRead: liteFactSortRead, sortSalvage: liteFactSortSalvage, sortBatches: liteFactSortBatches } : undefined,
@@ -5708,8 +5714,6 @@ module.exports = {
   sceneDateHintsOf,
   sceneCharNotesOf,
   sceneNames,
-  isDialogue,
-  quoteText,
   splitTo,
   samePerson,
   relayIn,

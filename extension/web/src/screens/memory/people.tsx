@@ -2,7 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { josa } from "../../lib/josa.ts";
 import { KIND, quoteLine, type MmInfo, type MmStore } from "./mm.ts";
-import { EmptyNote, Ko, SceneLinks, Section, Tag, useMem, useShown, type MemTab } from "./parts.tsx";
+import { EmptyNote, inLibrary, Ko, SceneLinks, Section, Tag, useMem, useShown, type MemTab } from "./parts.tsx";
 import { sw } from "./words.ts";
 
 interface Edits {
@@ -75,7 +75,7 @@ export function PersonTab({ world, entries, focus, edits }: { world: MmWorld | n
   useEffect(() => {
     if (!focus) return;
     setOpen(focus);
-    requestAnimationFrame(() => document.querySelector(`[data-person="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "start" }));
+    requestAnimationFrame(() => inLibrary(`[data-person="${CSS.escape(focus)}"]`)?.scrollIntoView({ block: "start" }));
   }, [focus]);
 
   if (!store) return <div class="loading">펼치는 중…</div>;

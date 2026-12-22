@@ -4,7 +4,7 @@ import { Icon } from "../../components/Icon.tsx";
 import { confirm, Sheet } from "../../components/ui.tsx";
 import { toast } from "../../lib/store.ts";
 import { afterOf, lite, lineKey, mm, partOf, room, running, sceneDaysOf, storyLines, TL_PART_MIN, TL_PARTS, type MmScene, type StoryLine } from "./mm.ts";
-import { applyKoFixes, EmptyNote, KoFix, MoreButton, SceneLink, SceneLinks, Select, Tag, TextField, useMem, useShown, type KoFixes } from "./parts.tsx";
+import { applyKoFixes, EmptyNote, inLibrary, KoFix, MoreButton, SceneLink, SceneLinks, Select, Tag, TextField, useMem, useShown, type KoFixes } from "./parts.tsx";
 import { sw } from "./words.ts";
 
 interface Day {
@@ -59,7 +59,7 @@ export function TimelineTab() {
   const go = (run: string) => {
     setPick({ run, month: null, part: null });
     setFix(null);
-    document.querySelector(".sheet:has(.mem-tabs) .sheet-body")?.scrollTo({ top: 0 });
+    inLibrary(".mm-content")?.scrollTo({ top: 0 });
   };
   const tidying = running(info);
   const fixable = clock !== "real";
@@ -342,7 +342,7 @@ export function LinesTab({ focus }: { focus: string | null }) {
   useEffect(() => {
     if (!focus) return;
     const key = lineKey(focus);
-    requestAnimationFrame(() => document.querySelector(`[data-line="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center" }));
+    requestAnimationFrame(() => inLibrary(`[data-line="${CSS.escape(key)}"]`)?.scrollIntoView({ block: "center" }));
   }, [focus, lines.length]);
 
   if (!store) return <div class="loading">펼치는 중…</div>;

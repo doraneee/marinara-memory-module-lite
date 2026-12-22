@@ -400,6 +400,7 @@ function rewriteDeep(value, table = current(), key = null) {
 }
 
 module.exports = {
+  roomId,
   touch,
   removeAlias,
   rewriteDeep,

@@ -25,6 +25,7 @@ __export(stdin_exports, {
   applyAlignment: () => applyAlignment,
   fingerprintOf: () => fingerprintOf,
   gapsOf: () => gapsOf,
+  messageMarks: () => messageMarks,
   planAlignment: () => planAlignment,
   planFill: () => planFill,
   remapIds: () => remapIds,
@@ -323,6 +324,7 @@ function planAlignment(rows, input, options = {}) {
     keepIds: [...keep],
     unkeepIds: [...unkeep],
     ids: [...ids],
+    rowNumbers: ids.size ? new Map(rows.map((row) => [row.id, row.number])) : null,
     covered: s ? s.stamped : null,
     processed: l ? l.stamped : null,
     keepChanged
@@ -369,6 +371,13 @@ function remapIds(value, ids) {
   }
   return changed;
 }
+/** The room settings kept by message id (OOC marks, dates set by hand), copied so they can be rewritten; null when there are none. */
+function messageMarks(settings) {
+  const out = {};
+  if (settings?.ooc && typeof settings.ooc === "object" && !Array.isArray(settings.ooc)) out.ooc = { ...settings.ooc };
+  if (Array.isArray(settings?.dateFixes)) out.dateFixes = settings.dateFixes.map((f) => (f && typeof f === "object" ? { ...f } : f));
+  return Object.keys(out).length ? out : null;
+}
 function applyAlignment(files, plan) {
   const ids = new Map(plan.ids);
   let remapped = 0;
@@ -409,6 +418,13 @@ function applyAlignment(files, plan) {
       next[to ?? key] = value;
     }
     files.settings.ooc = next;
+  }
+  if (ids.size && Array.isArray(files.settings?.dateFixes)) {
+    for (const fix of files.settings.dateFixes) {
+      const to = ids.get(fix?.id);
+      if (to !== void 0 && to !== fix.id) { fix.id = to; remapped++; }
+      if (plan.rowNumbers?.has(fix?.id)) fix.number = plan.rowNumbers.get(fix.id);
+    }
   }
   return { ids: remapped, scenes: Boolean(scenes), ledger: Boolean(ledger) };
 }
@@ -505,6 +521,7 @@ function planFill(rows, input) {
   applyAlignment,
   fingerprintOf,
   gapsOf,
+  messageMarks,
   planAlignment,
   planFill,
   remapIds,

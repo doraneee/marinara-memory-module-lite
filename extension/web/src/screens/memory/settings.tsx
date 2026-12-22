@@ -398,7 +398,7 @@ export function SettingsTab({ status, onStatus }: { status: MmStatus | null; onS
   const { info, act, chatId } = useMem();
   const [conns, setConns] = useState<Array<{ id: string; name: string; model?: string }>>([]);
   const [connsReady, setConnsReady] = useState(false);
-  const [orphans, setOrphans] = useState<Array<{ id: string; name?: string; hint?: string; scenes?: number; files?: number; bytes?: number; settingsOnly?: boolean }> | null>(null);
+  const [orphans, setOrphans] = useState<Array<{ id: string; name?: string; hint?: string; scenes?: number; files?: number; copies?: number; bytes?: number; settingsOnly?: boolean }> | null>(null);
   useEffect(() => {
     void connectionList()
       .then((list) => {
@@ -454,14 +454,14 @@ export function SettingsTab({ status, onStatus }: { status: MmStatus | null; onS
       <LanguageSection s={s} conns={conns} onStatus={onStatus} info={info} />
       <EmbeddingSection s={s} status={status} onStatus={onStatus} info={info} />
       {orphans && (
-        <Section title="지운 방의 기억" count={orphans.length} open={false} hint="방을 지우면 그 방의 기억도 같이 지워져요. 이 기능이 생기기 전에 지운 방의 기억은 저절로 지우지 않고 여기 남겨 두었어요. 지운 소설의 기억도 여기 남아요. 지우면 되돌릴 수 없어요.">
+        <Section title="지운 방의 기억" count={orphans.length} open={false} hint="방을 지우면 그 방의 기억도 같이 지워져요. 이 기능이 생기기 전에 지운 방의 기억은 저절로 지우지 않고 여기 남겨 두었어요. 지우면 되돌릴 수 없어요.">
           {orphans.length ? (
             <>
               {orphans.map((o) => (
                 <div key={o.id} class="mem-recent">
                   <span>
                     <b>{o.name || o.hint || o.id}</b>
-                    <small class="field-hint"> {o.settingsOnly ? "방 설정만 남아 있음" : `장면 ${o.scenes}개, 파일 ${o.files}개, ${Math.max(1, Math.round((o.bytes ?? 0) / 1024))}KB`}</small>
+                    <small class="field-hint"> {o.settingsOnly ? "방 설정만 남아 있음" : [o.files ? `장면 ${o.scenes}개, 파일 ${o.files}개` : "", o.copies ? `사본 ${o.copies}개` : "", `${Math.max(1, Math.round((o.bytes ?? 0) / 1024))}KB`].filter(Boolean).join(", ")}</small>
                   </span>
                   <button
                     class="btn small danger"
@@ -613,7 +613,7 @@ function RoomSection({ info, post, chatId, conns, connsReady }: { info: MmInfo; 
         hint={sw(`이 방의 ${convo ? "장면 정리 · 장부 · 회상" : "장면 정리 · 장부 · 대사 확인 · 회상"}이 쓰는 연결이에요. 값이 싼 연결을 따로 골라 둘 수 있어요. 뜻으로 찾기(임베딩)는 모든 방이 같은 것을 쓰고, 번역에 쓸 연결을 따로 골라 두었으면 번역은 그 연결이 해요.`)}
       />
       {roomConnGone && <p class="mem-note warn">{sw("이 방이 골라 둔 연결이 없어졌어요. 다시 고르기 전에는 이 방의 기억 정리가 멈춰요.")}</p>}
-      {roomConn !== "follow" && !globalConn && <p class="mem-note warn">{sw("'모든 방 공통'의 '기억 정리에 쓸 연결'도 골라 주세요. 비어 있으면 이 방의 정리 가운데 일부가 돌지 않아요.")}</p>}
+      {roomConn !== "follow" && !globalConn && <p class="mem-note warn">{sw("'모든 방 공통'의 '기억 정리에 쓸 연결'이 비어 있어요. 이 방은 위에서 고른 연결로 정리하지만, 따로 고르지 않은 방은 정리하지 못하고 뜻으로 찾기(임베딩)는 모든 방에서 쉬어요.")}</p>}
       {(oldLore || oldRules) && (
         <div class="mem-block mem-old-setup">
           <span class="field-label">예전에 적어 둔 배경 설정</span>
@@ -817,7 +817,7 @@ function CommonSection({ s, conns, onStatus, info, full }: { s: Record<string, a
           ["high", "깊게"],
         ]}
         onChange={(thinking) => setF({ ...f, thinking })}
-        hint={sw("기억 정리와 번역, 회상에 쓰는 생각(추론)이에요. 답장의 생각은 지침 틀의 '생각 단계'에서 따로 정해요. 깊게 할수록 느리고 토큰을 더 써요. 생각하느라 답 쓸 자리가 모자라 답이 비거나 잘리면 자리를 늘려 한 번 더 물어요. Gemini 4(Neon 같은 것)처럼 생각을 끌 수 없는 모델은 정리 한 번마다 생각한 만큼 시간과 값이 더 들어요.")}
+        hint={sw("기억 정리와 번역, 회상에 쓰는 생각(추론)이에요. 답장의 생각은 마리나라의 Reasoning Effort에서 따로 정해요. 깊게 할수록 느리고 토큰을 더 써요. 생각하느라 답 쓸 자리가 모자라 답이 비거나 잘리면 자리를 늘려 한 번 더 물어요. Gemini 4(Neon 같은 것)처럼 생각을 끌 수 없는 모델은 정리 한 번마다 생각한 만큼 시간과 값이 더 들어요.")}
       />
       <Select
         label="끝나지 않은 일을 읽는 때"

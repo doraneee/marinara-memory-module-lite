@@ -5,7 +5,7 @@ import { Icon } from "../../components/Icon.tsx";
 import { confirm, Sheet } from "../../components/ui.tsx";
 import { josa, quoted } from "../../lib/josa.ts";
 import { mm, room } from "./mm.ts";
-import { MoreButton, Section, Tag, TextField, useMem } from "./parts.tsx";
+import { inLibrary, MoreButton, Section, Tag, TextField, useMem } from "./parts.tsx";
 import type { MmAddressEntry } from "./people.tsx";
 import { sw } from "./words.ts";
 
@@ -84,7 +84,7 @@ export function NamesTab({ names }: { names: MmNames | null }) {
   const look = (run: () => Promise<Preview>) =>
     void act(async () => {
       setPreview(await run());
-      requestAnimationFrame(() => document.querySelector(".mem-preview")?.scrollIntoView({ block: "start" }));
+      requestAnimationFrame(() => inLibrary(".mem-preview")?.scrollIntoView({ block: "start" }));
     }, undefined, []);
   const renamePreview = (f: typeof form) => look(async () => ({ kind: "rename", form: f, data: await post<PreviewData>("/names/preview", f) }));
   const apply = async () => {
@@ -405,7 +405,7 @@ function AddressBook({ names, known }: { names: MmNames; known: string[] }) {
         <Section
           title="부르는 말 사전"
           count={`${entries.length}개`}
-          hint="누가 누구를 어떻게 부르는지예요. 저장된 대사에서 같은 부르는 말을 두 번 넘게 쓴 것만 저절로 올라오고(모델을 부르지 않아요), 직접 더한 것은 횟수와 상관없이 남아요. '대사 확인에 쓰기'를 켜 둔 말은 대사를 말한 사람과 들은 사람을 확인할 때 쓰여요(그 말로 불린 사람은 듣는 사람이에요)."
+          hint="누가 누구를 어떻게 부르는지예요. 저장된 대사에서 같은 부르는 말을 두 번 넘게 쓴 것만 저절로 올라오고(모델을 부르지 않아요), 직접 더한 것은 횟수와 상관없이 남아요. '대사 확인에 쓰기'를 켜 둔 말은 대사를 말한 사람과 들은 사람을 확인할 때 쓰여요(그 말로 불린 사람은 듣는 사람이에요). 직접 더한 말은 바로 쓰고, 저절로 올라온 말은 다섯 번 이상 나왔고 한 사람만 부르는 말일 때만 들은 사람이 빈 대사를 채우는 데 써요."
         >
           {entries.length ? (
             <div class="mem-rows">

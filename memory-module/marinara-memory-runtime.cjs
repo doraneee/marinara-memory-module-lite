@@ -15,7 +15,7 @@ const { fileURLToPath } = require('node:url');
 const TAG = '[memory-module]';
 /** The Marinara versions these patches were made and tested against. */
 const TESTED_MARINARA = ['2.5.1', '2.5.2', '2.5.3', '2.5.4'];
-const VERSION = '0.39.10-lite.3';
+const VERSION = '0.39.10-lite.4';
 const BASE_VERSION = '0.39.10';
 const NOTES_DIR = process.env.MEMORY_MODULE_NOTES_DIR || path.join(__dirname, 'notes');
 const DEFAULT_NOTE = '_default.txt';
@@ -177,12 +177,14 @@ function patchSource(source, patch = PATCHES[0]) {
   // exact-once safety check and all other characters of the anchor.
   const anchor = patch.anchor.trimStart();
   if (count(source, anchor) !== 1) return null;
-  return source.replace(anchor, patch.before ? patch.insert + anchor : anchor + patch.insert);
+  // As a function: a "$" in the inserted code must stay as it is written.
+  return source.replace(anchor, () => (patch.before ? patch.insert + anchor : anchor + patch.insert));
 }
 
 /** Memory text must never become new macros or prompt markup. */
 function sanitize(text) {
-  let out = String(text).replace(/\{\{/g, '{​{').replace(/\}\}/g, '}​}');
+  // Every brace followed by another one, so three in a row leave no pair either.
+  let out = String(text).replace(/\{(?=\{)/g, '{\u200b').replace(/\}(?=\})/g, '}\u200b');
   if (out.length > MAX_NOTE_CHARS) {
     // Never in the middle of a line.
     const cut = out.lastIndexOf('\n', MAX_NOTE_CHARS);

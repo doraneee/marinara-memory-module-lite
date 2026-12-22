@@ -174,8 +174,8 @@ const jsonMemo = new Map();
 const NOT_READ = Symbol('not read');
 function fileStamp(file) {
   try {
-    const s = fs.statSync(file, { bigint: true });
-    return `${s.mtimeNs}:${s.size}`;
+    const s = fs.statSync(file, { bigint: true, throwIfNoEntry: false });
+    return s ? `${s.mtimeNs}:${s.size}` : '';
   } catch {
     return '';
   }
@@ -313,11 +313,27 @@ function saveAddress(chatId, book) {
   writeJson(addressFile(chatId), book);
   addressCache.set(chatId, book);
 }
+/**
+ * The terms the dialogue rules may go by: made by the user (or learned from a line the user corrected), or seen
+ * LITE_TERM_SEEN times or more, and calling one person only. That is looked up in the whole book: a term now and then
+ * used the other way round ("자기야" both ways) does not say who is spoken to.
+ */
+const LITE_TERM_SEEN = 5;
+function liteSureTerms(chatId) {
+  const book = loadAddress(chatId);
+  const all = Addr.termMap(book);
+  const own = (e) => e.source === 'user' || e.source === 'auto-learned';
+  const often = Addr.termMap({ ...book, entries: (book.entries || []).filter((e) => e && (own(e) || (Number(e.count) || 0) >= LITE_TERM_SEEN)) });
+  const terms = new Map([...often].filter(([term, who]) => all.get(term) === who));
+  // The user's own terms decide who a line is said to; the others only fill in what is missing (S.bookedIn).
+  terms.own = new Set((book.entries || []).filter((e) => e && own(e)).map((e) => Addr.keyOfTerm(e.term)));
+  return terms;
+}
 // The dialogue rules ask for the terms of the room they are working on (the address book is always on).
 S.setAddressProvider(() => {
   const id = A.roomId();
   if (!id || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return null;
-  const terms = Addr.termMap(loadAddress(id));
+  const terms = liteSureTerms(id);
   return terms.size ? terms : null;
 });
 /**
@@ -603,13 +619,23 @@ function branchMemory(ledger, scenes, source, target, messageIds) {
   const prefix = [];
   const ids = new Map();
   const numbers = new Map();
+  // Near the branch's own end a tracker may still come, so "none" is not written down there yet: no difference.
+  const pending = new Set();
   for (let i = 0; i < source.length && i < target.length; i++) {
     const a = source[i], b = target[i];
-    if (messageIds.get(a.id) !== b.id || a.h !== b.h || a.role !== b.role || a.speaker !== b.speaker || L.trackerChanged(a, b)) break;
+    if (messageIds.get(a.id) !== b.id || a.h !== b.h || a.role !== b.role || a.speaker !== b.speaker) break;
+    if (a.c === L.NO_TRACKER && !b.c) pending.add(b.id);
+    else if (L.trackerChanged(a, b)) break;
     prefix.push(a);
     ids.set(a.id, b.id);
     numbers.set(a.number, b.number);
   }
+  // A message edited after it was read counts as it was read: the branch gets the memory with the same difference its
+  // source has (and asks about it there) instead of losing everything read since.
+  const asRead = (seen) => {
+    const was = new Map((seen || []).map((m) => [m.id, m]));
+    return prefix.map((m) => { const s = was.get(m.id); return s ? { ...m, h: s.h, c: s.c } : m; });
+  };
   const remap = (value) => {
     if (Array.isArray(value)) return value.map(remap);
     if (!value || typeof value !== 'object') return value;
@@ -623,22 +649,26 @@ function branchMemory(ledger, scenes, source, target, messageIds) {
     }
     return out;
   };
+  const stampOff = (list) => { for (const m of list || []) if (m?.c === L.NO_TRACKER && pending.has(m.id)) delete m.c; };
   let nextLedger = ledger ? structuredClone(ledger) : null;
   let ledgerReset = false;
   if (nextLedger) {
-    const change = L.reconcile(nextLedger, prefix);
+    const change = L.reconcile(nextLedger, asRead(nextLedger.processed));
     // An old fork can predate the bounded undo history. Re-read that ledger rather than inherit future events.
     if (change.rebuild) { nextLedger = L.emptyLedger(); ledgerReset = true; }
     delete nextLedger.needsRebuild;
     delete nextLedger.verifiedBefore;
     nextLedger = remap(nextLedger);
+    stampOff(nextLedger.processed);
     nextLedger.lastNumber = numbers.get(nextLedger.lastNumber) ?? null;
     nextLedger.storyDate = L.storyDate(prefix.slice(0, nextLedger.processed.length)) || null;
     nextLedger.storyTime = L.storyTime(prefix.slice(0, nextLedger.processed.length)) || null;
   }
   let nextScenes = scenes ? structuredClone(scenes) : null;
   if (nextScenes) {
-    S.reconcileScenes(nextScenes, prefix);
+    S.reconcileScenes(nextScenes, asRead(nextScenes.covered));
+    // Whether the memory waits for the user is worked out again for the branch (its number may lie past the branch).
+    delete nextScenes.liteHold;
     const factIds = new Set(nextScenes.facts.map((f) => f.id));
     for (const f of nextScenes.facts) if (f.replacedBy && !factIds.has(f.replacedBy)) delete f.replacedBy;
     // `start` is a message number on scenes/chapters, but an array offset on ledger snapshots.
@@ -649,8 +679,42 @@ function branchMemory(ledger, scenes, source, target, messageIds) {
     }
     nextScenes.window = null;
     nextScenes = remap(nextScenes);
+    stampOff(nextScenes.covered);
+    for (const scene of nextScenes.scenes) stampOff(scene.messages);
   }
   return { ledger: nextLedger, scenes: nextScenes, matched: prefix.length, ledgerReset };
+}
+
+/**
+ * A branch's own copy of the room settings: OOC marks, dates set by hand and hidden messages kept for the memory are
+ * by message id, and the branch's messages have ids (and numbers) of their own.
+ */
+function liteBranchEntry(entry, ids, numberOf) {
+  const own = structuredClone(entry);
+  if (own.ooc) {
+    const marks = {};
+    for (const [id, value] of Object.entries(own.ooc)) if (ids.has(id)) marks[ids.get(id)] = value;
+    if (Object.keys(marks).length) own.ooc = marks; else delete own.ooc;
+  }
+  if (Array.isArray(own.dateFixes)) {
+    own.dateFixes = own.dateFixes.filter((f) => ids.has(f?.id)).map((f) => ({ ...f, id: ids.get(f.id), number: numberOf.get(ids.get(f.id)) ?? f.number }));
+    if (!own.dateFixes.length) delete own.dateFixes;
+  }
+  if (Array.isArray(own.liteKeep)) {
+    own.liteKeep = own.liteKeep.filter((id) => ids.has(id)).map((id) => ids.get(id));
+    if (!own.liteKeep.length) delete own.liteKeep;
+  }
+  return own;
+}
+/** The memories picked by hand whose messages are all in the branch, pointed at the branch's own messages. */
+function liteBranchSelected(data, ids, numberOf) {
+  const items = [];
+  for (const item of data?.items || []) {
+    if (!item.parts?.length || item.parts.some((p) => !ids.has(p.sourceId))) continue;
+    const parts = item.parts.map((p) => ({ ...p, sourceId: ids.get(p.sourceId), number: numberOf.get(ids.get(p.sourceId)) ?? p.number }));
+    items.push({ ...item, id: Selected.fingerprint(parts), parts });
+  }
+  return items.length ? { ...data, items } : null;
 }
 
 async function inheritBranch(sourceId, targetId) {
@@ -667,6 +731,8 @@ async function inheritBranch(sourceId, targetId) {
     const sourceConflicts = fs.existsSync(conflictsFile(sourceId)) ? loadConflicts(sourceId) : null;
     const sourceMarks = fs.existsSync(recallPrefsFile(sourceId)) ? loadRecallPrefs(sourceId) : null;
     const liteSourceProps = typeof litePropsFile === 'function' && fs.existsSync(litePropsFile(sourceId)) ? litePropsLoad(sourceId) : null;
+    const liteSourceNames = fs.existsSync(namesFile(sourceId)) ? loadNames(sourceId) : null;
+    const liteSourceSelected = fs.existsSync(selectedFile(sourceId)) ? loadSelected(sourceId) : null;
     // This also makes a repeated hook harmless and protects an existing/broken destination file.
     if (files.some((file) => fs.existsSync(file)) || settings().chats?.[targetId]) return { skipped: true };
     checkFiles(sourceId);
@@ -683,19 +749,31 @@ async function inheritBranch(sourceId, targetId) {
       if (a.role !== b.role || a.characterId !== b.characterId) break;
       ids.set(a.id, b.id);
     }
-    const source = await chatMessages(sourceId);
-    const target = await chatMessages(targetId);
-    const result = branchMemory(loadLedger(sourceId), loadScenes(sourceId), source, target, ids);
-    const next = settings();
-    const sourceSettings = next.chats?.[sourceId];
-    const vectors = vectorCache.get(sourceId) || liteReadVectors(sourceId);
-    let copiedVectors = null;
-    if (result.scenes && vectors?.v === V.INDEX_VERSION && vectors.items) {
-      copiedVectors = structuredClone(vectors);
-      V.prune(copiedVectors, result.scenes.scenes);
-    }
+    const numberOf = new Map(targetRows.map((row, i) => [row.id, row.rowid ?? i + 1]));
+    const sourceSettings = settings().chats?.[sourceId];
     const written = [];
+    let result;
     try {
+      // The branch's settings come first: dates set by hand, hidden messages kept, speech and OOC marks decide how its
+      // messages are read, and memory is carried only as far as both rooms read the same.
+      if (sourceSettings) {
+        const own = liteBranchEntry(sourceSettings, ids, numberOf);
+        const all = settings();
+        saveSettings({ ...all, chats: { ...(all.chats || {}), [targetId]: own } });
+      }
+      const source = await chatMessages(sourceId);
+      const target = await chatMessages(targetId);
+      result = branchMemory(loadLedger(sourceId), loadScenes(sourceId), source, target, ids);
+      if (result.scenes) {
+        const held = liteSceneHold(result.scenes, target);
+        if (held) result.scenes.liteHold = held;
+      }
+      const vectors = vectorCache.get(sourceId) || liteReadVectors(sourceId);
+      let copiedVectors = null;
+      if (result.scenes && vectors?.v === V.INDEX_VERSION && vectors.items) {
+        copiedVectors = structuredClone(vectors);
+        V.prune(copiedVectors, result.scenes.scenes);
+      }
       if (result.ledger) { saveLedger(targetId, result.ledger); written.push(files[0]); }
       if (result.scenes) { saveScenes(targetId, result.scenes); written.push(files[1]); }
       if (copiedVectors) { saveVectors(targetId, copiedVectors); liteFlushVectors(targetId); written.push(files[2]); }
@@ -714,27 +792,21 @@ async function inheritBranch(sourceId, targetId) {
       // 중요/빼기 marks come along (those on scenes, chapters and facts this branch does not have drop out).
       if (sourceMarks && !fs.existsSync(recallPrefsFile(targetId))) { saveRecallPrefs(targetId, Rp.prune(structuredClone(sourceMarks), Rp.liveIds(result.scenes || S.emptyStore(), null, S.liveFacts), { ledger: false })); written.push(recallPrefsFile(targetId)); }
       if (liteSourceProps && !fs.existsSync(litePropsFile(targetId))) { writeJson(litePropsFile(targetId), structuredClone(liteSourceProps)); written.push(litePropsFile(targetId)); }
+      // The other names of people come along; what undoing a merge needs belongs to the source's records.
+      if (liteSourceNames && !fs.existsSync(namesFile(targetId))) { const { autoMerged: _auto, ...names } = structuredClone(liteSourceNames); saveNames(targetId, { ...names, history: [] }); written.push(namesFile(targetId)); }
+      if (liteSourceSelected && !fs.existsSync(selectedFile(targetId))) { const picked = liteBranchSelected(liteSourceSelected, ids, numberOf); if (picked) { writeJson(selectedFile(targetId), picked); written.push(selectedFile(targetId)); } }
       // The glossary and the translations come along (they are the same lines up to the branch; the failed-line marks do not).
       if (fs.existsSync(translationsFile(sourceId)) && !fs.existsSync(translationsFile(targetId))) {
         flushTranslations(sourceId);
         const { failed: _failed, ...copy } = structuredClone(loadTranslations(sourceId));
         if (Object.keys(copy.items || {}).length || copy.glossary) { saveTranslations(targetId, copy); written.push(translationsFile(targetId)); }
       }
-      if (sourceSettings) {
-        const own = structuredClone(sourceSettings);
-        // The user's OOC marks are by message id, and the branch's messages have ids of their own.
-        if (own.ooc) {
-          const marks = {};
-          for (const [id, value] of Object.entries(own.ooc)) if (ids.has(id)) marks[ids.get(id)] = value;
-          if (Object.keys(marks).length) own.ooc = marks; else delete own.ooc;
-        }
-        next.chats = { ...next.chats, [targetId]: own };
-        saveSettings(next);
-      }
     } catch (error) {
       for (const file of written) fs.rmSync(file, { force: true });
-      translationCache.delete(targetId);
-      cache.delete(targetId); sceneCache.delete(targetId); touchScenes(targetId); vectorCache.delete(targetId); addressCache.delete(targetId); stateCache.delete(targetId); placesCache.delete(targetId); conflictsCache.delete(targetId); keepsakesCache.delete(targetId); notebookCache.delete(targetId); trackersCache.delete(targetId); recallPrefsCache.delete(targetId); langRecords.delete(targetId); chatLangs.delete(targetId);
+      fs.rmSync(langFile(targetId), { force: true });
+      clearRoomCaches(targetId);
+      const all = settings();
+      if (all.chats?.[targetId]) { const { [targetId]: _gone, ...chats } = all.chats; saveSettings({ ...all, chats }); }
       throw error;
     }
     log(`branch ${sourceId} -> ${targetId}: inherited ${result.matched} message(s), ${result.scenes?.scenes.length || 0} scene(s)${result.ledgerReset ? '; old fork: ledger will be read again' : ''}`);
@@ -831,7 +903,7 @@ function clearRoomCaches(chatId) {
 function purgeChatMemory(chatId) {
   safeChatId(chatId);
   goneChats.add(chatId);
-  for (const map of [jobs, sceneJobs, trials, notebookJobs]) {
+  for (const map of [jobs, sceneJobs, trials, notebookJobs, liteTopicJobs, liteCurateJobs, liteEmbedJobs]) {
     const job = map.get(chatId);
     if (job?.state === 'running') {
       job.cancel = true;
@@ -840,7 +912,9 @@ function purgeChatMemory(chatId) {
     map.delete(chatId);
   }
   clearRoomCaches(chatId);
-  try { fs.rmSync(path.join(RESTORE_UNDO_DIR, chatId), { recursive: true, force: true }); } catch {}
+  for (const map of [vectorFailures, renderNotes, commonWordsCache, sourceKo, sourceSpoken, liteCondenseFails, litePaceViews, liteViewEnds, liteSnapshotTimes, liteListSummaries, litePaceRolled, liteSpeakerAsk, liteSpeakerOnce]) map.delete(chatId);
+  // The copies kept apart from the room's files: the one before the last restore, and the snapshots (사본).
+  for (const dir of [RESTORE_UNDO_DIR, LITE_SNAPSHOT_DIR]) { try { fs.rmSync(path.join(dir, chatId), { recursive: true, force: true }); } catch {} }
   const removed = removeRoomFiles(chatId);
   let settingsEntry = false;
   try {
@@ -918,8 +992,25 @@ async function deleteOnSend(req, reply, payload) {
   return payload;
 }
 
+/** The snapshots (사본) still on disk for a room: { count, bytes, at }. */
+function liteSnapshotsLeft(chatId) {
+  const dir = path.join(LITE_SNAPSHOT_DIR, safeChatId(chatId));
+  const left = { count: 0, bytes: 0, at: 0 };
+  try {
+    for (const name of fs.readdirSync(dir)) {
+      left.count++;
+      for (const file of fs.readdirSync(path.join(dir, name))) {
+        const stat = fs.statSync(path.join(dir, name, file));
+        left.bytes += stat.size;
+        left.at = Math.max(left.at, stat.mtimeMs);
+      }
+    }
+  } catch {}
+  return left;
+}
 function describeOrphan(chatId) {
   const files = roomFiles(chatId);
+  const copies = liteSnapshotsLeft(chatId);
   let scenes = 0;
   let hint = null;
   try {
@@ -933,9 +1024,10 @@ function describeOrphan(chatId) {
     hint,
     scenes,
     files: files.length,
-    bytes: files.reduce((sum, f) => sum + f.bytes, 0),
-    updatedAt: files.length ? new Date(Math.max(...files.map((f) => f.mtime))).toISOString() : null,
-    settingsOnly: files.length === 0,
+    copies: copies.count,
+    bytes: files.reduce((sum, f) => sum + f.bytes, copies.bytes),
+    updatedAt: files.length || copies.count ? new Date(Math.max(copies.at, ...files.map((f) => f.mtime))).toISOString() : null,
+    settingsOnly: files.length === 0 && !copies.count,
   };
 }
 
@@ -960,6 +1052,8 @@ async function listOrphans() {
       if (id && roomFiles(id).some((f) => f.name === name)) ids.add(id);
     }
   } catch {}
+  // Rooms deleted before the snapshots went with them
+  try { for (const id of fs.readdirSync(LITE_SNAPSHOT_DIR)) if (/^[A-Za-z0-9_-]{1,128}$/.test(id)) ids.add(id); } catch {}
   return [...ids].filter((id) => !existing.has(id)).map(describeOrphan).sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')));
 }
 
@@ -1406,6 +1500,9 @@ function liteConnRoom() {
 function liteMemoryConn(chatId) {
   return liteRoomConn(chatId ?? liteConnRoom()) || settings().connection;
 }
+/** Whether anything can be asked for this room: its own connection, or the one for every room. */
+const liteHasConn = (chatId) => !!liteMemoryConn(chatId);
+const liteHasTranslator = (chatId) => !!settings().translateConnection || liteHasConn(chatId);
 function liteConnView(chatId, all = settings()) {
   return { global: all?.connection || null, room: liteRoomConn(chatId, all) || 'follow' };
 }
@@ -1687,15 +1784,20 @@ function parseExtra(value) {
 }
 
 const nameCache = new Map();
+/** Card names are read again after this long, so a renamed card gets its new name without a server restart. */
+const LITE_NAME_TTL_MS = 30_000;
 async function characterName(e, id) {
   if (!id) return null;
-  if (nameCache.has(id)) return nameCache.get(id);
+  const known = nameCache.get(id);
+  if (known && Date.now() - known.at < LITE_NAME_TTL_MS) return known.name;
   let name = null;
   try {
     const row = await e.characters.getById(id);
     name = row ? JSON.parse(row.data || '{}').name || null : null;
-  } catch {}
-  nameCache.set(id, name);
+  } catch {
+    name = known?.name ?? null;
+  }
+  nameCache.set(id, { name, at: Date.now() });
   return name;
 }
 
@@ -2600,8 +2702,8 @@ function cutOff(signal) {
   error.name = 'TimeoutError';
   return error;
 }
-async function askModel(model, messages, { maxTokens = 4096 } = {}) {
-  messages = withLanguage(messages, model.lang);
+async function askModel(model, asked, { maxTokens = 4096 } = {}) {
+  const messages = withLanguage(asked, model.lang);
   const signal = model.signal ? AbortSignal.any([AbortSignal.timeout(MODEL_TIMEOUT_MS), model.signal]) : AbortSignal.timeout(MODEL_TIMEOUT_MS);
   const { light, ...extra } = model.extra || {};
   const lightKey = `${model.name || ''}\u0000${model.model || ''}`;
@@ -2628,7 +2730,7 @@ async function askModel(model, messages, { maxTokens = 4096 } = {}) {
     if (!useLight || signal.aborted || !/reasoning|thinking|effort|unrecognized|unknown (?:field|param|arg)|extra (?:field|input|param)|not permitted/i.test(String(error?.message))) throw error;
     lightRefused.add(lightKey);
     log(`connection ${model.name || model.model}: light thinking refused (${String(error?.message || error).slice(0, 120)}), asking without it`);
-    return askModel(model, messages, { maxTokens });
+    return askModel(model, asked, { maxTokens });
   }
   content = reply?.content;
   noteUsage(inChars, String(content ?? '').length, reply?.usage || null);
@@ -2650,7 +2752,7 @@ async function readBatch(model, ledger, batch, context, routine = true) {
   if (batch.length < 2) throw Error(`메시지 ${batch[0].number}번의 정리 결과를 읽지 못했습니다.`);
   const half = Math.ceil(batch.length / 2);
   const first = await readBatch(model, ledger, batch.slice(0, half), context, routine);
-  return [...first, ...(await readBatch(model, ledger, batch.slice(half), batch.slice(half - CONTEXT_MESSAGES, half), routine))];
+  return [...first, ...(await readBatch(model, ledger, batch.slice(half), batch.slice(Math.max(0, half - CONTEXT_MESSAGES), half), routine))];
 }
 
 const TIDY_EVERY_REPLIES = 15;
@@ -3545,7 +3647,6 @@ function processChat(chatId, { rebuild = false, reason = 'auto' } = {}) {
     liteRun = job;
     try {
       checkFiles(chatId);
-      if (!rebuild) liteSnapshotDaily(chatId);
       let liteView = await chatMessages(chatId);
       const liteOthers = () => sceneJobs.get(chatId)?.state === 'running' || trials.get(chatId)?.state === 'running' || notebookJobs.get(chatId)?.state === 'running';
       if (!rebuild && !liteOthers()) {
@@ -3595,7 +3696,7 @@ function processChat(chatId, { rebuild = false, reason = 'auto' } = {}) {
       const lastMessage = messages.at(-1)?.id ?? null;
       const mysteryLast = mysteryRuns.get(chatId);
       const mysteryDue = reason !== 'resume' && !(mysteryLast && (Date.now() - mysteryLast.at < MYSTERY_BACKOFF_MS || mysteryLast.last === lastMessage));
-      if (bare.length && mysteryDue && settings().connection && !liteRp(chatId)) {
+      if (bare.length && mysteryDue && liteHasConn(chatId) && !liteRp(chatId)) {
         mysteryRuns.set(chatId, { at: Date.now(), last: lastMessage });
         try {
           const model = { ...(await memoryModel()), signal: job.abort.signal };
@@ -4254,8 +4355,7 @@ async function liteAlign(chatId, mode) {
   const ledger = storedLedger ? structuredClone(storedLedger) : null;
   const plan = d.plan(rows, scenes, ledger, options);
   const before = liteCounts(scenes, ledger);
-  const all = settings();
-  const entry = plan.ids.length && all.chats?.[chatId]?.ooc ? structuredClone(all.chats[chatId]) : null;
+  const entry = plan.ids.length ? DH.messageMarks(settings().chats?.[chatId]) : null;
   let selected = null;
   if (plan.ids.length) { try { const data = loadSelected(chatId); if (data.items.length) selected = structuredClone(data); } catch {} }
   d.apply({ scenes, ledger, selected, settings: entry }, plan);
@@ -4264,7 +4364,7 @@ async function liteAlign(chatId, mode) {
   if (scenes) saveScenes(chatId, scenes);
   if (ledger) saveLedger(chatId, ledger);
   if (selected) { writeJson(selectedFile(chatId), selected); selectedViews.delete(chatId); }
-  if (entry) saveSettings({ ...all, chats: { ...(all.chats || {}), [chatId]: entry } });
+  if (entry) { const all = settings(); saveSettings({ ...all, chats: { ...(all.chats || {}), [chatId]: { ...(all.chats?.[chatId] || {}), ...entry } } }); }
   recalls.delete(chatId); replyViews.delete(chatId); replyLedgers.delete(chatId);
   log(`chat ${chatId}: memory matched to the chat without dropping anything (${mode}; ${flags} keep mark(s) changed, ${plan.ids.length} id(s) rewritten, state was ${report.state})`);
   return { applied: true, report };
@@ -4339,7 +4439,6 @@ const LITE_SNAPSHOT_DIR = path.join(DATA_DIR, 'lite-snapshots');
 const LITE_SNAPSHOTS_KEPT = 10;
 const LITE_SNAPSHOT_DAYS = 7;
 const LITE_SNAPSHOT_NAME = /^\d{8}T\d{9}Z__[a-z-]{1,24}$/;
-const LITE_DAY_MS = 24 * 60 * 60 * 1000;
 const liteSnapshotTimes = new Map();
 const liteSnapshotRoom = (chatId) => path.join(LITE_SNAPSHOT_DIR, safeChatId(chatId));
 function liteSnapshots(chatId) {
@@ -4469,7 +4568,7 @@ async function liteResetPreview(chatId) {
     props: liteProps,
     messages,
     busy: liteRoomBusy(chatId),
-    connection: !!settings().connection,
+    connection: liteHasConn(chatId),
     empty: !((scenes?.scenes || []).length || (scenes?.facts || []).length || threads.length),
   };
 }
@@ -4515,28 +4614,11 @@ async function liteReset(chatId, { copy = false } = {}) {
   return { snapshot, cleared };
 }
 
-function liteSnapshotDaily(chatId) {
-  void chatId;
-}
 function liteGapScenes(messages, scenes) {
   const ids = new Set();
   for (const m of messages) if (m.gap) ids.add(m.id);
   if (!ids.size) return 0;
   return scenes.filter((scene) => (scene.messages || []).some((m) => ids.has(m.id))).length;
-}
-function liteStaleGaps(store, messages) {
-  if (!messages.some((m) => m.gap)) return false;
-  const have = new Set((store.covered || []).map((f) => f.id));
-  return messages.some((m) => m.gap && !have.has(m.id));
-}
-function liteDropGaps(chatId) {
-  const stored = loadScenes(chatId);
-  if (!stored?.liteGaps) return false;
-  const next = structuredClone(stored);
-  delete next.liteGaps;
-  saveScenes(chatId, next);
-  log(`chat ${chatId}: gaps dropped before reading everything again`);
-  return true;
 }
 function liteLedgerHold(chatId, ledger, view, messages) {
   const changedAt = liteChangedAt(ledger.processed || [], messages);
@@ -4551,25 +4633,6 @@ function liteLedgerHold(chatId, ledger, view, messages) {
   if (liteChangedAt(covered, view) === -1) return null;
   if (!scenes.liteHold && !liteSceneHold(scenes, view)) return null;
   return { changedAt };
-}
-function liteFillLedger(chatId, all) {
-  const stored = loadLedger(chatId);
-  if (!stored) return null;
-  const messages = settled(all);
-  const before = stored.processed || [];
-  const read = new Set(before.map((f) => f.id));
-  let n = 0;
-  messages.forEach((m, i) => { if (read.has(m.id)) n = i + 1; });
-  while (n < messages.length && messages[n].gap) n++;
-  const samePlaces = before.slice(0, n).every((f, i) => f.id === messages[i].id);
-  const ledger = structuredClone(stored);
-  ledger.processed = messages.slice(0, n).map((m) => ({ id: m.id, h: m.h, ...(m.c ? { c: m.c } : {}) }));
-  ledger.batches = samePlaces ? (ledger.batches || []).filter((b) => b.start <= n) : [];
-  if (n !== before.length) ledger.lastNumber = typeof messages[n - 1]?.number === 'number' ? messages[n - 1].number : null;
-  delete ledger.needsRebuild;
-  saveLedger(chatId, ledger);
-  replyLedgers.delete(chatId);
-  return { read: n, was: before.length, moved: !samePlaces, threads: ledger.threads.length };
 }
 function processScenes(chatId, { rebuild = false, reason = 'auto' } = {}) {
   const key = `scenes:${chatId}`;
@@ -4862,6 +4925,8 @@ function rebuildChapters(chatId) {
       job.stage = null;
       job.finishedAt = new Date().toISOString();
     }
+    // Replies that came in meanwhile left their scenes to this job.
+    if (job.again && !job.cancel && chatEnabled(chatId)) processScenes(chatId, { reason: 'reply' })?.catch(() => {});
   });
 }
 
@@ -5067,25 +5132,6 @@ const recallAgree = () => settings().recallAgree === true && ['mix', 'sure'].inc
 const recallPick = () => (R.PICK_MODES.includes(settings().recallPick) ? settings().recallPick : 'default');
 /** Said again at the end: the last thing read before the story weighs the most. */
 const liteStory = (chatId) => typeof globalThis.__liteIsStory === 'function' && globalThis.__liteIsStory(chatId) === true;
-const LITE_STORY_FOOTER = '[End of memory. Write the chapter from inside its own scenes, not from these notes: no recaps or explanations of the past, and nothing already told is told again.]';
-function liteStoryHeader(style, body, { planAnswers = false } = {}) {
-  const text = String(body || '');
-  const notes = SECTION_NOTES.filter(([key]) => text.includes(key)).map(([key, note]) => (key === '[작가 계획]' && planAnswers ? PLAN_ANSWERS_NOTE : note).trim());
-  const lines = [
-    '[Memory: what has happened in this novel before the chapters given in full below, put together from those earlier chapters.',
-    'This is the continuity you keep as the author: what happened, who knows what, what was promised or left open, and where people and things stand. The reader has already read all of it. ' +
-      'Let it shape what the characters know, feel, assume and do. Do not summarize, explain or narrate past events from it in the new chapter, ' +
-      'and do not copy its numbers, dates or details into the prose just because they are listed here.',
-    'When something from the past bears on the scene you are writing, let it show the way it would in a novel: in what people say, notice and choose. ' +
-      'It can stay implicit; no callback is required, and being listed here is no reason to bring an old incident up again.',
-    'When an established event is mentioned, preserve its dates, elapsed time, counts and circumstances; do not reconstruct or embellish them. ' +
-      'Quoted lines are verbatim from the earlier chapters, shortened for memory; keep writing the novel in its own voice and format.',
-    'Each character knows only what they saw, heard or were told: "모름: X" or "자리에 없어 모름" means X does not know it — X must not mention it, hint at it or act on it until X learns it in the story, even while others who know it are in the same scene. "짐작만: X" means X suspects it without the details.',
-    ...notes,
-    'The weather by a scene is how that day was; do not bring weather up for its own sake.]',
-  ];
-  return lines.join('\n- ');
-}
 
 function memoryFooter(style) {
   return (
@@ -5663,7 +5709,7 @@ const NOTE_LANG_PER_RUN = 80;
  */
 function translateDisplayLater(chatId) {
   try {
-    if (settings().autoTranslate === false || !settings().connection) return false;
+    if (settings().autoTranslate === false || !liteHasTranslator(chatId)) return false;
     const lookup = translationLookup(chatId, 'ko');
     const stored = loadTranslations(chatId);
     const stale = staleNames(chatId);
@@ -5744,7 +5790,7 @@ function prepareTranslation(chatId) {
     }
   })()
     .catch((error) => {
-      entry.left = injectionLines(chatId, target).filter((l) => translationLookup(chatId, target)(l) == null).length;
+      try { entry.left = injectionLines(chatId, target).filter((l) => translationLookup(chatId, target)(l) == null).length; } catch {}
       entry.error = String(error?.message || error).slice(0, 300);
       log(`chat ${chatId}: translation failed (${entry.error})`);
     })
@@ -5757,7 +5803,7 @@ function prepareTranslation(chatId) {
 
 /** Start getting a chat ready when its memory goes in another language and something is still untranslated. */
 function maybePrepareTranslation(chatId) {
-  if (!chatEnabled(chatId) || !settings().connection) return;
+  if (!chatEnabled(chatId) || !liteHasTranslator(chatId)) return;
   const p = preparing.get(chatId);
   const target = memoryLanguage(chatId);
   if (p && p.target === target && (p.working || Date.now() - p.at < PREPARE_RETRY_MS)) return;
@@ -6177,6 +6223,19 @@ function summary(ledger) {
   };
 }
 
+/** The same for the room list: a room's file is read again only when it changed, and the whole ledger is not kept. */
+const liteListSummaries = new Map();
+function listSummary(chatId) {
+  if (cache.has(chatId)) return summary(cache.get(chatId));
+  const file = ledgerFile(chatId);
+  const stamp = fileStamp(file);
+  const hit = liteListSummaries.get(chatId);
+  if (hit?.stamp === stamp) return hit.value;
+  const value = summary(supported(file, readJson(file, null), L.LEDGER_VERSION));
+  liteListSummaries.set(chatId, { stamp, value });
+  return value;
+}
+
 async function routes(app) {
   // Server-Timing on every module route: the total and, where a route marks them, its phases (names and
   // milliseconds only, no data), so a slow screen can be traced from the browser's network panel.
@@ -6517,7 +6576,7 @@ async function routes(app) {
     const auto = settings().autoTranslate !== false;
     const stored = loadTranslations(chatId);
     const retryable = missing.filter((t) => !translationGaveUp(stored, T.key('ko', t)));
-    if (auto && (retryable.length || redo.length) && settings().connection) startDisplayTranslation(chatId, [...retryable, ...redo]);
+    if (auto && (retryable.length || redo.length) && liteHasTranslator(chatId)) startDisplayTranslation(chatId, [...retryable, ...redo]);
     // Name fields (who, toward, who does not know) are names, not sentences: written in Korean from the name table and
     // the glossary, with no model call.
     const names = roomKoreanNames(chatId);
@@ -6547,7 +6606,7 @@ async function routes(app) {
     }
     const glossary = loadTranslations(chatId).glossary;
     const status = displayTranslationStatus.get(chatId);
-    return { chatLang: chatLangs.get(chatId) || 'ko', items, auto, glossary: glossary ? { count: glossary.pairs?.length || 0, source: glossary.source || null, at: glossary.at || null, hash: glossary.hash || null } : null, missing: missing.length, gaveUp: missing.length - retryable.length, working: translating.has(`${chatId}:ko`), error: missing.length ? (status?.error || (!settings().connection ? '기억 정리 연결을 설정해 주세요.' : null)) : null };
+    return { chatLang: chatLangs.get(chatId) || 'ko', items, auto, glossary: glossary ? { count: glossary.pairs?.length || 0, source: glossary.source || null, at: glossary.at || null, hash: glossary.hash || null } : null, missing: missing.length, gaveUp: missing.length - retryable.length, working: translating.has(`${chatId}:ko`), error: missing.length ? (status?.error || (!liteHasTranslator(chatId) ? '기억 정리 연결을 설정해 주세요.' : null)) : null };
   }));
   app.post('/chats/:id/translations/retry', guard(async (req) => {
     const chatId = safeChatId(req.params.id);
@@ -6564,7 +6623,7 @@ async function routes(app) {
     const lookup = translationLookup(chatId, 'ko');
     const missing = displayTranslationTexts(chatId).filter((t) => lookup(t) == null);
     if (!missing.length) return { working: false, missing: 0 };
-    if (!settings().connection) throw Error('기억 정리 연결을 설정해 주세요.');
+    if (!liteHasTranslator(chatId)) throw Error('기억 정리 연결을 설정해 주세요.');
     // A manual 다시 번역 gives the lines that were given up on their tries back.
     const cleared = clearTranslationFailures(chatId, missing, 'ko');
     startDisplayTranslation(chatId, missing, true);
@@ -6609,8 +6668,8 @@ async function routes(app) {
     // Only the ones whose Korean really changed go to the model.
     const todo = items.map((x, i) => ({ ...x, before: out[i].before, i })).filter((x) => x.after !== x.before);
     if (todo.length) {
-      if (!settings().connection && !settings().translateConnection) throw Error('기억 정리 연결을 설정해 주세요.');
-      const model = await translateModel();
+      if (!liteHasTranslator(chatId)) throw Error('기억 정리 연결을 설정해 주세요.');
+      const model = await translateModel(chatId);
       const parsed = L.parseJsonObject(await askModel(model, T.buildBackPrompt(todo.map(({ en, before, after }) => ({ en, before, after })), { names: roomKoreanNames(chatId) }), { maxTokens: 4000 }));
       const lines = T.readBack(parsed, todo);
       if (!lines) throw Error('영어 기억을 고치지 못했습니다. 모델의 답을 읽지 못했어요. 잠시 뒤 다시 저장해 주세요.');
@@ -6779,14 +6838,12 @@ async function routes(app) {
   app.post('/chats/:id/lite-connection', guard(async (req) => {
     const chatId = safeChatId(req.params.id), wanted = String(req.body?.connection || '').trim();
     if (!wanted) throw Error('연결 이름이 비어 있습니다.');
+    const row = wanted === 'follow' ? null : (await (await engine()).connections.list()).find((c) => c.id === wanted);
+    if (wanted !== 'follow' && !row) throw Error(`연결 "${wanted}"을(를) 찾지 못했습니다.`);
     const all = settings();
     const own = { ...(all.chats?.[chatId] || {}) };
-    if (wanted === 'follow') delete own.liteConnection;
-    else {
-      const row = (await (await engine()).connections.list()).find((c) => c.id === wanted);
-      if (!row) throw Error(`연결 "${wanted}"을(를) 찾지 못했습니다.`);
-      own.liteConnection = row.id;
-    }
+    if (row) own.liteConnection = row.id;
+    else delete own.liteConnection;
     saveSettings({ ...all, chats: { ...(all.chats || {}), [chatId]: own } });
     return { liteConnection: liteConnView(chatId) };
   }));
@@ -6821,7 +6878,7 @@ async function routes(app) {
         lastMessageAt: chat.lastMessageAt || null,
         ...(branch ? { branch } : {}),
         enabled: chatEnabled(chat.id),
-        ledger: summary(loadLedger(chat.id)),
+        ledger: listSummary(chat.id),
       };
     });
   }));
@@ -7654,10 +7711,9 @@ async function routes(app) {
   app.delete('/chats/:id/facts/:factId', guard(async (req) => {
     const chatId = safeChatId(req.params.id);
     return editScenes(chatId, (store) => {
-      const before = store.facts.length;
-      store.facts = store.facts.filter((x) => x.id !== req.params.factId);
-      if (store.facts.length === before) throw Error('해당 사실을 찾지 못했습니다.');
-      return { deleted: true };
+      const ids = S.liteDropFact(store, req.params.factId);
+      if (!ids.length) throw Error('해당 사실을 찾지 못했습니다.');
+      return { deleted: true, ids };
     });
   }));
   // Renaming and merging people across the room's memory. Preview first; apply only with the preview's token,
@@ -7853,7 +7909,7 @@ async function routes(app) {
           const plan = liteEngine.plan(await liteEngine.rows(chatId, files.scenes || null), files.scenes || null, files.ledger || null, { ledgerKeeps: true });
           if (plan.report.safe) {
             const before = liteCounts(files.scenes, files.ledger);
-            if (entry?.ooc && plan.ids.length) entry = structuredClone(entry);
+            if (entry && plan.ids.length) entry = { ...entry, ...DH.messageMarks(entry) };
             liteEngine.apply({ scenes: files.scenes, ledger: files.ledger, selected: plan.ids.length ? files.selected : null, settings: plan.ids.length ? entry : null }, plan);
             if (liteCounts(files.scenes, files.ledger) !== before) throw Error('항목 수가 달라짐');
           }
@@ -8368,7 +8424,7 @@ async function routes(app) {
       if (job?.state === 'running') { job.cancel = true; try { job.abort?.abort(); } catch {} }
       return { notebookJob: notebookJobStatus(chatId) };
     }
-    if (!settings().connection) throw Error('기억 정리 연결을 설정해 주세요.');
+    if (!liteHasConn(chatId)) throw Error('기억 정리 연결을 설정해 주세요.');
     rebuildNotebook(chatId, { all: !!req.body?.all });
     return { notebookJob: notebookJobStatus(chatId) };
   }));
@@ -10089,8 +10145,8 @@ function liteCurateView(chatId, { full = true } = {}) {
     job: job ? { state: job.state, done: job.done, total: job.total, calls: job.calls, error: job.error || null } : null,
     busy: liteCurateRoomBusy(chatId),
     limit: { askChars: LITE_CURATE.askChars, maxChars: LITE_CURATE.maxChars, batchChars: LITE_CURATE.batchChars, maxTerms: LITE_CURATE.maxTerms },
-    connection: !!settings().connection || !!settings().liteCurateConnection,
-    ...(typeof liteCurateUses === 'function' ? { uses: liteCurateUses() } : {}),
+    connection: liteHasConn(chatId) || !!settings().liteCurateConnection,
+    ...(typeof liteCurateUses === 'function' ? { uses: liteCurateUses(chatId) } : {}),
   };
 }
 
@@ -10290,7 +10346,7 @@ function liteCurateApplyTo(store, ledger, proposal, { skip = new Set(), quotes =
       if (!f) { skipped += changed(it).length + (it.op ? 1 : 0); continue; }
       if (it.op === 'delete') {
         if (it.lines.some((l) => get(f, l.path) !== l.before)) { skipped++; continue; }
-        store.facts = store.facts.filter((x) => x.id !== f.id);
+        S.liteDropFact(store, f.id);
         counts.deletes++;
         scenesChanged = true;
         continue;
@@ -10702,8 +10758,8 @@ function liteQuoteAround(q, message) {
   const start = Math.max(0, at - cut), end = Math.min(text.length, at + len + cut);
   return { found: true, located: true, role, before: text.slice(start, at), quote: text.slice(at, at + len), after: text.slice(at + len, end), cutBefore: start > 0, cutAfter: end < text.length };
 }
-function liteCurateUses() {
-  return { own: String(settings().liteCurateConnection || ''), memory: String(settings().connection || '') };
+function liteCurateUses(chatId) {
+  return { own: String(settings().liteCurateConnection || ''), memory: String(liteMemoryConn(chatId) || '') };
 }
 async function liteCurateModel() {
   const { own } = liteCurateUses();
@@ -10956,13 +11012,11 @@ if (typeof S.setLiteTurnProvider === 'function') {
     return !!id && !liteConvo(id) && !liteStoryRoomOnly(id);
   });
 }
-const LITE_TURN_TERM_SEEN = 5;
 if (typeof S.setLiteTurnTerms === 'function') {
   S.setLiteTurnTerms(() => {
     const id = liteStoryRoomNow();
     if (!id || !/^[A-Za-z0-9_-]{1,128}$/.test(id)) return null;
-    const book = loadAddress(id);
-    return Addr.termMap({ ...book, entries: (book.entries || []).filter((e) => e && (e.source === 'user' || (Number(e.count) || 0) >= LITE_TURN_TERM_SEEN)) });
+    return liteSureTerms(id);
   });
 }
 const liteStoryClean = (value) => String(value).replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -11310,6 +11364,7 @@ Object.assign(module.exports._test, {
   ...(typeof liteStoryTagMore !== 'undefined' ? { liteStoryTagMore } : {}),
   ...(typeof liteSpeakerOnce !== 'undefined' ? { liteSpeakerOnce } : {}),
   ...(typeof liteAlign !== 'undefined' ? { liteAlign } : {}),
+  ...(typeof readBatch !== 'undefined' ? { readBatch } : {}),
   ...(typeof liteAlignRows !== 'undefined' ? { liteAlignRows } : {}),
   ...(typeof liteKeptSet !== 'undefined' ? { liteKeptSet } : {}),
   ...(typeof liteSetKeep !== 'undefined' ? { liteSetKeep } : {}),

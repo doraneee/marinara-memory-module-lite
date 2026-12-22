@@ -89,6 +89,7 @@ export interface MmFact {
   knowSet?: string[];
   knownLock?: boolean;
   replacedBy?: string | null;
+  sources?: string[];
   state?: boolean;
   liteTopic?: string;
   liteTopicBy?: string;

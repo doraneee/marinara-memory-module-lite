@@ -6,7 +6,7 @@
 
 const fs = require('node:fs');
 const path = require('node:path');
-const PORT = process.env.MEMORY_MODULE_PORT || 7860;
+const PORT = process.env.MEMORY_MODULE_PORT || process.env.PORT || 7860;
 let quoteLine = (q) => q.text;
 try {
   ({ quoteLine } = require('./lib/scenes.cjs'));

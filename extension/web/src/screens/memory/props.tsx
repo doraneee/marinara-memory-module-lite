@@ -2,6 +2,7 @@
 import type { ComponentChildren } from "preact";
 import { useEffect, useState } from "preact/hooks";
 import { Icon } from "../../components/Icon.tsx";
+import { isEnter } from "../../components/keys.ts";
 import { confirm, Sheet, Toggle } from "../../components/ui.tsx";
 import { NEEDS_LITE_SERVER } from "../../lib/api.ts";
 import { toast, toastError } from "../../lib/store.ts";
@@ -264,7 +265,7 @@ export function PropSheet(props: { chatId: string; messageId?: string | null; it
           </div>
         )}
         <div class="prop-add">
-          <input class="input" value={sceneWord} placeholder="장면 번호 (예: S12)" inputMode="text" onInput={(e) => setSceneWord((e.target as HTMLInputElement).value)} onKeyDown={(e) => e.key === "Enter" && addScene()} />
+          <input class="input" value={sceneWord} placeholder="장면 번호 (예: S12)" inputMode="text" onInput={(e) => setSceneWord((e.target as HTMLInputElement).value)} onKeyDown={(e) => isEnter(e) && addScene()} />
           <button class="btn small" disabled={!sceneWord.trim()} onClick={addScene}>
             잇기
           </button>
@@ -285,7 +286,7 @@ export function PropSheet(props: { chatId: string; messageId?: string | null; it
           </div>
         )}
         <div class="prop-add">
-          <input class="input" value={word} maxLength={KEYWORD_MAX} placeholder="대화에서 이 소품을 부르는 말" onInput={(e) => setWord((e.target as HTMLInputElement).value)} onKeyDown={(e) => e.key === "Enter" && addWord()} />
+          <input class="input" value={word} maxLength={KEYWORD_MAX} placeholder="대화에서 이 소품을 부르는 말" onInput={(e) => setWord((e.target as HTMLInputElement).value)} onKeyDown={(e) => isEnter(e) && addWord()} />
           <button class="btn small" disabled={!word.trim()} onClick={addWord}>
             더하기
           </button>
@@ -320,7 +321,7 @@ export function PropsTab() {
   return (
     <>
       <Section title="소품" count={view.count} hint={`채팅에서 직접 고른 물건 · 그림 · 편지 같은 것이에요. 늘 넣기 · 키워드 · 장소가 맞으면 답장에 넣어요 (${view.inject.items}개 · ${view.inject.chars}자까지).`}>
-        {!view.items.length && <EmptyNote title="아직 남긴 소품이 없어요">역할극 메시지를 누르면 나오는 단추 줄의 책꽂이(소품으로 남기기)로 남겨요.</EmptyNote>}
+        {!view.items.length && <EmptyNote title="아직 남긴 소품이 없어요">채팅에서 글을 드래그해 '기억으로 정리'를 누르고, 나온 창에서 '소품 정리'로 바꿔 남겨요.</EmptyNote>}
         {/* 사실 › 인물처럼 이름만 보이게 접어 둔다 (늘 넣기는 이름 앞에 핀). 누르면 세부사항 · 인물 · 장소 · 키워드 · 원문 · 장면 고리 · ⋮ */}
         {view.items.length > 0 && (
           <div class="mem-rows">

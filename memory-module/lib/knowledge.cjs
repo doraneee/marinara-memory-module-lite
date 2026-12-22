@@ -75,7 +75,8 @@ function unknownMarker(fact, present, { personas = [], covered = [], max = MARK_
   }
   if (!names.length) return '';
   const shown = names.slice(0, max).join('·');
-  return names.length > max ? ` (${shown} 외 ${names.length - max}명은 모름)` : ` (${shown}는 모름)`;
+  const last = shown.charCodeAt(shown.length - 1) - 0xac00;
+  return names.length > max ? ` (${shown} 외 ${names.length - max}명은 모름)` : ` (${shown}${last >= 0 && last < 11172 && last % 28 ? '은' : '는'} 모름)`;
 }
 
 module.exports = { MARK_NAMES, knowledgeOf, deriveKnownBy, syncKnownBy, reconcile, mergeKnownBy, unknownMarker };

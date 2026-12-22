@@ -778,7 +778,7 @@ export function QuotesTab() {
         {chip("그 밖의 사람", c.other, "other")}
         {view.senders && chip("글쓴이와 다른 화자", c.cross, "cross")}
         {chip("직접 고친 줄", c.manual, "manual")}
-        {story && chip("he·she · 같은 문단", c.soft ?? 0, "soft")}
+        {chip("he·she · 같은 문단", c.soft ?? 0, "soft")}
         {!story && chip("부른 이름 · 주고받기", c.turn ?? 0, "turn")}
       </div>
       {view.filter === "soft" && (

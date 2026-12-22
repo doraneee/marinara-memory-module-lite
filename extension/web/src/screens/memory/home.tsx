@@ -271,10 +271,10 @@ export function HomeTab({
 
   const globalConnId = String(status?.settings?.connection ?? "");
   const ownConnId = info.liteConnection?.room && info.liteConnection.room !== "follow" ? info.liteConnection.room : "";
-  const connId = globalConnId ? ownConnId || globalConnId : "";
+  const connId = ownConnId || globalConnId;
   const conn = connId ? (conns?.find((c) => c.id === connId) ?? null) : null;
   const noModel = Boolean(status) && (!connId || (conns !== null && !conn));
-  const ownGone = Boolean(connId) && Boolean(ownConnId);
+  const ownGone = Boolean(ownConnId);
   if (noModel)
     lines.push({
       id: "model",

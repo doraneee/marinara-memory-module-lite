@@ -54,6 +54,9 @@ export interface MemoryCtx {
   actions: Array<{ at: Date; text: string; undo?: (() => Promise<unknown>) | null }>;
 }
 
+/** Something on the library's own page: it lives in a shadow root, where document.querySelector does not look. */
+export const inLibrary = (selector: string): Element | null => document.getElementById("memory-library-lite")?.shadowRoot?.querySelector(selector) ?? null;
+
 export const Ctx = createContext<MemoryCtx>(null as unknown as MemoryCtx);
 export const useMem = () => useContext(Ctx);
 

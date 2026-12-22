@@ -26,6 +26,22 @@ export interface MmConflicts {
   open: number;
 }
 
+/** What else a deletion does: the facts a fact was merged from go with it; an older fact it stood in for comes back. */
+function deletionNote(all: MmFact[], ids: string[]): string {
+  const gone = new Set<string>();
+  const take = (id: string) => {
+    const fact = gone.has(id) ? null : all.find((f) => f.id === id);
+    if (!fact) return;
+    gone.add(id);
+    for (const source of fact.sources ?? []) if (all.some((f) => f.id === source && f.replacedBy === id)) take(source);
+  };
+  for (const id of ids) take(id);
+  const also = [...gone].filter((id) => !ids.includes(id));
+  const back = all.filter((f) => f.replacedBy && gone.has(f.replacedBy) && !gone.has(f.id)).map((f) => f.id);
+  const list = (found: string[]) => `${found.slice(0, 5).join(" · ")}${found.length > 5 ? ` 외 ${found.length - 5}개` : ""}`;
+  return [also.length ? `합쳐지기 전의 사실(${list(also)})도 함께 지워요.` : "", back.length ? `대신하던 예전 사실(${list(back)})은 다시 기억에 들어가요.` : "", "되돌릴 수 없어요."].filter(Boolean).join(" ");
+}
+
 const ANSWER: Record<string, string> = { keepA: "앞의 것을 남김", keepB: "뒤의 것을 남김", both: "둘 다 맞음", dismissed: "무시함" };
 
 const TOPIC_LABEL: Record<string, string> = Object.fromEntries(FACT_TOPICS.map((t) => [t.key, t.label]));
@@ -191,10 +207,11 @@ export function FactsTab({ focus, conflicts }: { focus: string | null; conflicts
     if (ok) endPicking();
   };
   const bulkDelete = async () => {
-    if (!(await confirm(`사실 ${picked.size}개를 지울까요?`, { body: "되돌릴 수 없어요.", ok: "지우기", danger: true }))) return;
+    if (!(await confirm(`사실 ${picked.size}개를 지울까요?`, { body: deletionNote(store?.facts ?? [], [...picked]), ok: "지우기", danger: true }))) return;
     const list = [...picked];
     const ok = await act(async () => {
-      for (const id of list) await mm.del(room(chatId, `/facts/${enc(id)}`));
+      const gone = new Set<string>();
+      for (const id of list) if (!gone.has(id)) for (const x of (await mm.del<{ ids?: string[] }>(room(chatId, `/facts/${enc(id)}`))).ids ?? [id]) gone.add(x);
     }, `사실 ${list.length}개를 지웠어요.`, ["store", "info"]);
     if (ok) endPicking();
   };
@@ -580,7 +597,7 @@ function FactSheet({ fact, replaced, topic, byHand, locked, onMove, onClose }: {
     if (ok) onClose();
   };
   const remove = async () => {
-    if (!(await confirm(`${fact.id} 사실을 지울까요?`, { body: "되돌릴 수 없어요.", ok: "지우기", danger: true }))) return;
+    if (!(await confirm(`${fact.id} 사실을 지울까요?`, { body: deletionNote(store?.facts ?? [], [fact.id]), ok: "지우기", danger: true }))) return;
     if (await act(() => mm.del(room(chatId, `/facts/${enc(fact.id)}`)), "사실을 지웠어요.", ["store", "info"])) onClose();
   };
   return (

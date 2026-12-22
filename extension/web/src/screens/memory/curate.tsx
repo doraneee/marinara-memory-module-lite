@@ -258,7 +258,7 @@ export function CurateTab() {
       toast(id ? "AI 정리는 이제 이 연결을 써요." : "AI 정리는 기억 정리 연결을 그대로 써요.");
       await load();
     } catch (error) {
-      toast(error instanceof Error ? error.message : String(error));
+      toast(error instanceof Error ? error.message : String(error), "error");
     }
   };
 

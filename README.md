@@ -5,7 +5,7 @@ tlsiddl님의 **[기억 서재](https://github.com/tlsiddl/marinara-memory-modul
 > **비공식입니다.** Marinara Engine · Pasta-Devs와 관련이 없고, 원작자의 판도 아닙니다. 원작 기억 서재가 무엇을 하는지는
 > [원작 README](https://github.com/tlsiddl/marinara-memory-module#readme)를 봐 주세요. 이 문서에는 **달라진 것**만 적습니다.
 
-지금 버전: **0.39.10-lite.3** (원작 0.39.10 기준) · 마리나라 **2.5.1 ~ 2.5.4**에서 이것 하나로 씁니다 · 변경 내역은 [CHANGELOG.md](CHANGELOG.md)
+지금 버전: **0.39.10-lite.4** (원작 0.39.10 기준) · 마리나라 **2.5.1 ~ 2.5.4**에서 이것 하나로 씁니다 · 변경 내역은 [CHANGELOG.md](CHANGELOG.md)
 
 ---
 
@@ -69,7 +69,7 @@ tlsiddl님의 **[기억 서재](https://github.com/tlsiddl/marinara-memory-modul
 
 - **회상**: '빠른 방식'이 기본이에요. 기억 모델 없이 낱말 · 끝나지 않은 일 · 뜻으로 찾기(임베딩)로 고릅니다. **임베딩을 꼭 하세요.** 낱말도 뜻도 멀게 돌려 말한 옛일은 덜 떠올리니, 중요한 방이라면 '기억 모델이 목차를 보고 고르기'로 쓰세요.
 - **끝나지 않은 일**: 답장 두세 개가 쌓였을 때 한 번에 읽어요('분량이 쌓였을 때'). 방금 지킨 약속이 답장 한두 번 동안 남을 수 있지만, 그사이 대화는 답장 모델이 원문으로 보고 있어서 대개 티가 안 납니다.
-- **오래된 항목 점검**: 원작은 답장 15번마다 오래된 항목을 하나씩 다시 물어요. 제 방에서는 마지막 점검이 13번 불러서 닫은 것도 고친 것도 없었어요. 라이트판은 그대로인 항목일수록 드물게 물어요.
+- **오래된 항목 점검**: 원작은 답장 15번마다 오래된 항목을 하나씩 다시 물어요. 제 방에서는 마지막 점검이 13번 불러서 닫은 것도 고친 것도 없었어요. 라이트판은 묻지 않아요. 오래 그대로인 일은 한눈에 › 손볼 기록의 '오래된 일'에서 직접 보고 닫아요.
 - **식사 내용 정리**: 같은 음식끼리 묶으려고 한 번 더 부르던 호출을 없앴어요. 약한 모델에서 되풀이되던 호출도 사라져요.
 - **아직 정리 전인 메시지**: 메시지 수 제한 때문에 답장에서 빠졌는데 아직 장면으로 정리하기 전이면, 그 답장에만 원문 그대로 같이 넣어요. 보통 답장에는 아무것도 붙지 않아요.
 
@@ -139,7 +139,7 @@ curl -fsSL https://raw.githubusercontent.com/doraneee/marinara-memory-module-lit
 - **Windows (베타)**: 마리나라 폴더에서 PowerShell을 열고 `irm https://raw.githubusercontent.com/doraneee/marinara-memory-module-lite/main/install.ps1 | iex` (또는 저장소를 푼 폴더에서 `powershell -ExecutionPolicy Bypass -File .\install.ps1`)
 - 서버를 켤 때 `MEMORY_MODULE_FULL=1`을 주면 '원작 기능 모두 쓰기'와 상관없이 늘 원작처럼 씁니다(그때는 화면에서 바꿀 수 없습니다).
 
-마리나라 로그에 `[memory-module] v0.39.10-lite.3 applied: …` 줄이 보이면 들어간 것입니다.
+마리나라 로그에 `[memory-module] v0.39.10-lite.4 applied: …` 줄이 보이면 들어간 것입니다.
 
 ### 2. 화면 (확장)
 
@@ -147,6 +147,14 @@ curl -fsSL https://raw.githubusercontent.com/doraneee/marinara-memory-module-lit
 
 - 원작 기억 서재 확장이 있다면 끄거나 지워 주세요. 둘 다 켜 두면 화면 위에 알림이 나옵니다. 기억은 서버의 같은 곳에 있어서 어느 쪽으로 보든 같습니다.
 - 서버 모듈과 화면은 짝입니다. 서버 모듈이 원작 판이거나 화면과 판이 다르면, 한눈에 탭에 한 번 알려 줍니다(×로 닫기). 무엇이 안 되는지 탭마다 적어 주고, 서버를 화면과 같은 판으로 맞추는 명령을 복사할 수 있게 보여 줍니다. 원작에 있던 기능은 원작 서버에서도 그대로 씁니다.
+
+### 3. 처음 쓴다면
+
+원작을 쓰던 곳이면 이미 되어 있습니다.
+
+1. 기억 서재 › **설정**에서 '기억 정리에 쓸 연결'을 골라 저장합니다.
+2. 쓰는 프리셋에 새 섹션(역할: System)을 하나 만들고 내용에 `{{기억}}`을 적습니다. 채팅 기록 바로 위가 좋습니다. **이것이 없으면 기억은 정리돼도 답장에 들어가지 않습니다.**
+3. 채팅방에서 서재를 열어 '이 방에서 기억 사용'을 켜고, 한눈에의 '이어서 정리'를 누릅니다. 처음에는 지난 대화를 모두 정리해서 시간이 걸립니다.
 
 ---
 
@@ -170,6 +178,8 @@ curl -fsSL https://raw.githubusercontent.com/doraneee/marinara-memory-module-lit
   - `node --test tests/smoke.cjs` — 가짜 마리나라 · 가짜 기억 모델로 정리 · 말꼬리 · 대사 검수 · 소품 백업 · 사본 · 임베딩 백업 · 메시지 지움 알아채기
   - `node --test tests/person-fill.cjs` — 인물 찾아 채우기(찾기 · AI 초안 · 넣기)
   - `node --test tests/window.cjs` — 답장에 그대로 가는 메시지와 기억 사이에 빈 곳이 없는지(메시지 수 제한 · 묶어 빼기 · 요약으로 숨긴 메시지 · 이야기 속 문자)
+  - `node --test tests/rooms.cjs` — 방을 갈라 내거나(branch) 다른 방에 백업을 넣거나 지웠을 때, 방마다 고른 연결, 부르는 말 사전, 합쳐진 사실 지우기
+  - `node --test tests/install.cjs` — 도커에 설치할 때 compose 설정 파일 고르기(가짜 docker)
   - `ORIGINAL_MODULE_DIR=<원작 저장소>/memory-module node --test tests/smoke.cjs tests/upgrade.cjs` — 원작과 데이터 오가기까지
 - 마리나라 없이 화면 보기: `node tests/preview-server.cjs` 후 http://localhost:8787/?room=room1 (가짜 채팅방 두 개)
 

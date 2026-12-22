@@ -568,8 +568,8 @@ function buildSameNamePrompt(ask) {
 
 /** The model's pairs that hold: a name it was asked about, a person (or a busier unknown name), not the same, not dismissed. */
 function parseSameNameReply(reply, ask, table, now = new Date().toISOString()) {
-  let data = null;
-  try { data = JSON.parse(String(reply).replace(/^[^{]*/, '').replace(/[^}]*$/, '')); } catch { return []; }
+  const data = L.parseJsonObject(reply);
+  if (!data) return [];
   const asked = new Map(ask.names.map((n) => [A.fold(n.name), n.name]));
   const targets = new Map([...ask.people.map((p) => [A.fold(p.name), p.name]), ...ask.names.map((n) => [A.fold(n.name), n.name])]);
   const out = [];

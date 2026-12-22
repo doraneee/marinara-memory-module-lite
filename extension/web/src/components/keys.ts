@@ -1,5 +1,9 @@
 // Esc inside the library: the library keeps every key from the Marinara page (its shortcuts must not fire while
 // typing here), so the sheets hear Esc through this small relay instead of window.
+
+/** Enter as "add": not the Enter that ends a syllable still being typed (Safari tells that one only by its keyCode). */
+export const isEnter = (event: KeyboardEvent): boolean => event.key === "Enter" && !event.isComposing && event.keyCode !== 229;
+
 type KeyListener = (event: KeyboardEvent) => void;
 const listeners: KeyListener[] = [];
 

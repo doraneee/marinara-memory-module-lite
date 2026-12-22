@@ -60,18 +60,25 @@ async function pickRoom(): Promise<void> {
   state.chatId.value = next;
 }
 
+/** The button on the page is out of the way while the library is open: it would lie over the library's own buttons. */
+function markLauncher(open: boolean): void {
+  if (!launcherButton) return;
+  launcherButton.setAttribute("aria-expanded", String(open));
+  launcherButton.style.visibility = open ? "hidden" : "";
+}
+
 function openLibrary(tab?: MemTab): void {
   state.startTab.value = tab;
   state.twin.value = !!twinLauncher();
   state.open.value = true;
-  launcherButton?.setAttribute("aria-expanded", "true");
+  markLauncher(true);
   void pickRoom();
 }
 
 function closeLibrary(): void {
   state.open.value = false;
   state.startTab.value = undefined;
-  launcherButton?.setAttribute("aria-expanded", "false");
+  markLauncher(false);
 }
 
 function Panel() {
@@ -139,6 +146,8 @@ function Panel() {
   const host: LibraryHost = {
     rooms,
     onRoom: (id) => {
+      // The tab the library was opened on was for the room it was opened in
+      state.startTab.value = undefined;
       state.chatId.value = id;
       rememberRoom(id);
     },

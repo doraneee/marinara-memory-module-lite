@@ -158,12 +158,12 @@ export function SearchTab({ world }: { world: MmWorld | null }) {
 
 function quoteRecords(store: MmStore, ko: (text: string | null | undefined) => string | null): Record_[] {
   const out: Record_[] = [];
+  // Lines not tied to one of the scene's events are lines of the scene as well
   for (const scene of store.scenes)
-    for (const e of scene.events ?? [])
-      for (const q of e.quotes ?? []) {
-        const l = quoteLine(q);
-        const korean = q.translation ? null : ko(q.text);
-        out.push({ id: scene.id, title: `${scene.id} ${l.who}`, text: korean ? `${l.text} (${korean})` : l.text, people: [q.by, q.to].filter((x): x is string => Boolean(x)) });
-      }
+    for (const q of [...(scene.events ?? []).flatMap((e) => e.quotes ?? []), ...(scene.loose ?? [])]) {
+      const l = quoteLine(q);
+      const korean = q.translation ? null : ko(q.text);
+      out.push({ id: scene.id, title: `${scene.id} ${l.who}`, text: korean ? `${l.text} (${korean})` : l.text, people: [q.by, q.to].filter((x): x is string => Boolean(x)) });
+    }
   return out;
 }

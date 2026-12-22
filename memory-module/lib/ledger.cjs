@@ -21,6 +21,9 @@ function hashText(text) {
   return crypto.createHash('sha1').update(String(text)).digest('hex').slice(0, 16);
 }
 
+/** The mark of a message Marinara's tracker says nothing about (written down up to the user's latest message). */
+const NO_TRACKER = TRACKER_MARK + hashText(JSON.stringify(['none']));
+
 function emptyLedger() {
   return { version: LEDGER_VERSION, nextId: 1, threads: [], processed: [], batches: [], updatedAt: null };
 }
@@ -3099,6 +3102,7 @@ module.exports = {
   verifiedBefore,
   dateInText,
   trackerChanged,
+  NO_TRACKER,
   clockNote,
   personaNames,
   renderCompact,

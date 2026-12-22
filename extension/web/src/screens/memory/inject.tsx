@@ -92,7 +92,7 @@ export function InjectTab({ status }: { status: MmStatus | null }) {
   return (
     <>
       <p class="field-hint mem-lead">
-        지금 지침 틀의 {"{{기억}}"}{sw(" 자리에 들어가는 내용 그대로예요. 떠올린 장면은 답장마다 바뀌어요. 지금은 대략 ")}{tokensOf(rendered).toLocaleString("ko-KR")} 토큰이에요.
+        지금 프리셋의 {"{{기억}}"}{sw(" 자리에 들어가는 내용 그대로예요. 떠올린 장면은 답장마다 바뀌어요. 지금은 대략 ")}{tokensOf(rendered).toLocaleString("ko-KR")} 토큰이에요.
       </p>
       {rendered && (
         <Section title="섹션마다 차지하는 양">

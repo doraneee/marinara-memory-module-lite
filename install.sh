@@ -231,10 +231,34 @@ compose_args() { # compose_args <config files, comma separated> <override path>
     [ -n "$f" ] || continue
     ARGS="$ARGS -f $f"
     [ "$f" = "$2" ] && HAS_OVERRIDE=1
-    case "$(basename "$f")" in docker-compose.yml|docker-compose.yaml|compose.yml|compose.yaml|docker-compose.override.yml) ;; *) CUSTOM=1 ;; esac
+    case "$(basename "$f")" in docker-compose.yml|docker-compose.yaml|compose.yml|compose.yaml|docker-compose.override.yml|docker-compose.override.yaml|compose.override.yml|compose.override.yaml) ;; *) CUSTOM=1 ;; esac
   done
   IFS="$OLDIFS"
   if [ -n "$ARGS" ] && [ "$HAS_OVERRIDE" = 0 ]; then ARGS="$ARGS -f $2"; fi
+}
+
+# compose reads one override file by itself: the first of these names that is there. A second one is never read, so the
+# one already there has to be used.
+find_override() { # find_override <compose folder>  -> the file there already, or the name to make
+  for _n in compose.override.yml compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do
+    if [ -f "$1/$_n" ]; then printf '%s' "$1/$_n"; return 0; fi
+  done
+  printf '%s' "$1/docker-compose.override.yml"
+}
+
+# A module written in a second override file is there now but gone the next time compose starts Marinara by itself.
+warn_unread() { # warn_unread <compose folder>
+  _read="$(find_override "$1")"
+  if [ ! -f "$_read" ] || grep -q 'marinara-memory-runtime' "$_read"; then return 0; fi
+  for _n in compose.override.yaml docker-compose.override.yml docker-compose.override.yaml; do
+    if [ "$1/$_n" != "$_read" ] && grep -qs 'marinara-memory-runtime' "$1/$_n"; then
+      say ""
+      say "참고: 기억 모듈은 $_n 에 적혀 있는데, docker compose는 $(basename "$_read") 만 읽습니다. 다음에 다시 켤 때 기억 모듈이 빠질 수 있으니"
+      say "      $_n 의 volumes · environment 내용을 $(basename "$_read") 로 옮겨 주세요. (폴더: $1)"
+      return 0
+    fi
+  done
+  return 0
 }
 
 rollback_docker() {
@@ -251,7 +275,10 @@ install_docker() {
   DIR="$(label "$C" com.docker.compose.project.working_dir)"
   SERVICE="$(label "$C" com.docker.compose.service)"
   CONFIGS="$(label "$C" com.docker.compose.project.config_files)"
-  [ -n "$DIR" ] && [ -d "$DIR" ] || fail "컨테이너 $C 는 docker compose로 켜지지 않았거나 compose 폴더를 찾지 못했습니다. README의 '직접 설치'를 봐 주세요."
+  [ -n "$DIR" ] && [ -d "$DIR" ] || fail "컨테이너 $C 는 docker compose로 켜지지 않았거나 compose 폴더를 찾지 못했습니다. 아무것도 바꾸지 않았습니다.
+  컨테이너를 다시 만들 때 아래 두 가지를 직접 넣어 주세요.
+    볼륨:       (이 저장소의 memory-module 폴더):/app/memory-module:ro
+    환경 변수:  NODE_OPTIONS=--require=$RUNTIME_IN_DOCKER"
   say "마리나라 컨테이너를 찾았습니다: $C (compose 폴더: $DIR)"
   download_module "$DIR"
   install_mm "$DIR" "$C"
@@ -262,12 +289,16 @@ install_docker() {
       say "[2/3] 이미 기억 모듈이 연결되어 있습니다."
       docker restart "$C" >/dev/null
       say "[3/3] 마리나라를 다시 켰습니다. 20초쯤 뒤에 접속해 주세요."
+      warn_unread "$DIR"
       return ;;
   esac
 
-  OVERRIDE="$DIR/docker-compose.override.yml"
+  OVERRIDE="$(find_override "$DIR")"
   compose_args "$CONFIGS" "$OVERRIDE"
-  if [ -f "$OVERRIDE" ]; then
+  if [ -f "$OVERRIDE" ] && grep -q 'marinara-memory-runtime' "$OVERRIDE"; then
+    # Written there by an earlier install, but this container was started without it.
+    say "[2/3] $OVERRIDE 에 기억 모듈이 이미 적혀 있습니다."
+  elif [ -f "$OVERRIDE" ]; then
     say ""
     say "[2/3] $OVERRIDE 파일이 이미 있어서 건드리지 않았습니다. 그 파일의 $SERVICE 서비스에 아래 두 가지를 직접 넣어 주세요:"
     say "      volumes:      - ./memory-module:/app/memory-module:ro"
@@ -275,9 +306,9 @@ install_docker() {
     say "      그다음 아래 명령으로 다시 켜 주세요:"
     if [ -n "$ARGS" ]; then say "      cd \"$DIR\" && docker compose$ARGS up -d"; else say "      cd \"$DIR\" && docker compose up -d"; fi
     exit 0
-  fi
-  # Whatever NODE_OPTIONS the container already had stays; the memory module is added at the end.
-  cat > "$OVERRIDE" <<EOF
+  else
+    # Whatever NODE_OPTIONS the container already had stays; the memory module is added at the end.
+    cat > "$OVERRIDE" <<EOF
 # 기억 서재 (기억 모듈) — install.sh가 만든 파일. 지우면 기억 모듈이 꺼집니다.
 services:
   $SERVICE:
@@ -286,14 +317,15 @@ services:
     environment:
       NODE_OPTIONS: "${OPTS:+$OPTS }--require=$RUNTIME_IN_DOCKER"
 EOF
-  say "[2/3] $OVERRIDE 를 만들었습니다."
+    say "[2/3] $OVERRIDE 를 만들었습니다."
+  fi
 
   # Started with -f files: the override is added to the same list so this start uses it.
   (cd "$DIR" && docker compose $ARGS up -d) || fail "docker compose up -d 에 실패했습니다. 위 오류를 확인해 주세요."
   say "[3/3] 마리나라를 다시 켰습니다. 20초쯤 뒤에 접속해 주세요."
   if [ "$CUSTOM" = 1 ]; then
     say ""
-    say "참고: compose를 -f 로 직접 켜고 계셨습니다. 앞으로 켤 때도 마지막에 -f docker-compose.override.yml 을 넣어 주세요."
+    say "참고: compose를 -f 로 직접 켜고 계셨습니다. 앞으로 켤 때도 마지막에 -f $(basename "$OVERRIDE") 을 넣어 주세요."
   fi
 }
 
