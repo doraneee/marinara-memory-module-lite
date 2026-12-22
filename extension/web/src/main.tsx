@@ -1,7 +1,7 @@
 // 기억 서재 (라이트판) for Marinara: the library screen as a personal extension. All memory lives in the server's memory
 // module (/api/memory-module); this only shows it and sends the user's changes back.
 import { render } from "preact";
-import { useEffect, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useRef, useState } from "preact/hooks";
 import { signal } from "@preact/signals";
 import MemoryLibrary, { type LibraryHost } from "./screens/memory/MemoryLibrary.tsx";
 import { PickChoice } from "./host/pick.tsx";
@@ -60,25 +60,16 @@ async function pickRoom(): Promise<void> {
   state.chatId.value = next;
 }
 
-/** The button on the page is out of the way while the library is open: it would lie over the library's own buttons. */
-function markLauncher(open: boolean): void {
-  if (!launcherButton) return;
-  launcherButton.setAttribute("aria-expanded", String(open));
-  launcherButton.style.visibility = open ? "hidden" : "";
-}
-
 function openLibrary(tab?: MemTab): void {
   state.startTab.value = tab;
   state.twin.value = !!twinLauncher();
   state.open.value = true;
-  markLauncher(true);
   void pickRoom();
 }
 
 function closeLibrary(): void {
   state.open.value = false;
   state.startTab.value = undefined;
-  markLauncher(false);
 }
 
 function Panel() {
@@ -238,10 +229,19 @@ function App({ root }: { root: ShadowRoot }) {
     (root.host as HTMLElement).setAttribute("data-theme", theme);
     launcherButton?.setAttribute("data-theme", theme);
   }, [theme]);
+  const open = state.open.value;
   const pick = state.pick.value;
+  const covered = open || !!pick;
+  // The button on the page is out of the way while the library or the sheet for picked text is open: it would lie over
+  // their own text and buttons.
+  useLayoutEffect(() => {
+    if (!launcherButton) return;
+    launcherButton.setAttribute("aria-expanded", String(open));
+    launcherButton.style.visibility = covered ? "hidden" : "";
+  }, [open, covered]);
   return (
     <>
-      {state.open.value && <Panel />}
+      {open && <Panel />}
       {pick && (
         <PickChoice
           picked={pick}
